@@ -77,7 +77,7 @@ export function advance(s,now){
   s.bullets=s.bullets.filter(b=>b.owner!==p.id&&b.target!==p.id);
   if(winner&&!winner.duelId&&zoneOf(p)==='hostile'&&zoneOf(finalAttacker)==='hostile')awardKill(s,winner,p,now,id);
   s.critical=true;p.death={id,time:now};s.recoveries[p.id]=p.death;p.firing=false;p.hangar=false;
-  s.events.push({type:'destroyed',id,victim:p.id,winner:winner?.id||null,time:now});
+  s.events.push({type:'destroyed',id,victim:p.id,pos:[...p.pos],winner:winner?.id||null,time:now});
  }
 }
 // Old invitation clients cannot re-enable duels in the open arena.

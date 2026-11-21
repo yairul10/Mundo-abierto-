@@ -53,3 +53,9 @@ test('1v1 accepts three distinct skills, rejects duplicates and locks them after
  await pvpMessage(world,s,p,{type:'skills',skills:['fury','fury','luck']},ws,10000);assert.equal(errors.at(-1).error,'invalid_skills');
  await start(f);await pvpMessage(world,s,p,{type:'skills',skills:['interference','paralyze','luck']},ws,13100);assert.equal(errors.at(-1).error,'match_started');
 });
+
+test('round defeat keeps the destruction position after players are reset',async()=>{
+ const f=await fixture();await start(f);const {s}=f,b=s.players[1];b.pos=[350,220,-450];b.hp=0;advancePvp(s,13100);
+ const event=s.events.find(e=>e.type==='destroyed'&&e.victim===b.id);
+ assert.deepEqual(event.pos,[350,220,-450]);assert.notDeepEqual(b.pos,event.pos);
+});

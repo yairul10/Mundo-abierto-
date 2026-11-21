@@ -30,7 +30,7 @@ function recordEliminations(s,now){
  const dead=s.players.filter(p=>p.hp<=0&&!p.eliminated),alive=s.players.filter(p=>p.hp>0&&!p.exiting).length;
  if(s.pvpMatch.mode==='arena20')for(const p of dead)p.place=alive+1;
 
- for(const p of s.players)if(p.hp<=0&&!p.eliminated){p.eliminated=true;p.firing=false;s.critical=true;s.events.push({id:crypto.randomUUID(),type:'destroyed',victim:p.id,winner:s.players.find(q=>q.id===p.lastDamagedBy&&opponents(q,p))?.id||null,time:now})}
+ for(const p of s.players)if(p.hp<=0&&!p.eliminated){p.eliminated=true;p.firing=false;s.critical=true;s.events.push({id:crypto.randomUUID(),type:'destroyed',victim:p.id,pos:[...p.pos],winner:s.players.find(q=>q.id===p.lastDamagedBy&&opponents(q,p))?.id||null,time:now})}
 }
 export function finishPvp(s,now,winner=null,reason='destroyed'){
  const m=s.pvpMatch;if(m.status==='finished')return;

@@ -54,7 +54,7 @@ import {correctionStep} from './pvp-prediction.js?v=324';
 import {mountPvpControlEditor} from './pvp-control-editor.js?v=522';
 import {loadAdminPod,animateAdminPod} from './admin-pod.js?v=338';
 import {loadObsidian,animateObsidian} from './obsidian-rig.js?v=514';
-import {createCombatAudio,createPvpSoundObserver} from './combat-audio.js?v=495';
+import {createCombatAudio,createPvpSoundObserver} from './combat-audio.js?v=527';
 import {createNexoRig,NEXO_VISUAL} from './pvp-boss-rig.js?v=259';
 import {saveBossReceipts} from './pvp-boss-rewards.js?v=singlekill1';
 import {proMultiplier,proRewardMultiplier,proPopulation} from './pro-enemies.js?v=432';
@@ -74,7 +74,7 @@ import {FORMATIONS,normalizeHangar,formationBonus,boosterBonus,laserBoosterBonus
 import {mountHangarUI} from './hangar-ui.js?v=ship-info1';
 import {selectCompanionTask,companionMode} from './companion-priority.js?v=359';
 import {mountCompanionControls} from './companion-controls.js?v=378';
-import {sharedRequested,startSharedSession} from './shared-session.js?v=526';
+import {sharedRequested,startSharedSession} from './shared-session.js?v=527';
 import {initialPvpPilot,readOfflinePilot} from './pvp-loadout.js?v=drone1';
 import {createHangarEditor,serializeHangarEditor} from './pvp-hangar.js?v=drone1';
 import {advancedEnemyScale,scaledHealth,segmentDistance,GRAVEYARD,createGraveyard,createScrapCombat,linkScrapPairs,placeScrapPairs,rejoinScrapPair} from './graveyard.js?v=390';
@@ -3647,7 +3647,7 @@ if(PVP_MODE){
  const pvpSounds=createPvpSoundObserver((kind,point)=>combatAudio.play(kind,point));
  let respawnSoundTimer;
  pvpFarmThreats=()=>arenaView.threats();
- const pvpDefeated=isMe=>{if(isMe){combatAudio.play('defeat');clearTimeout(respawnSoundTimer);playerDestructionBurst()}};
+ const pvpDefeated=(isMe,pos,victimId)=>{const fallback=isMe?playerMesh.position:remotes.get(victimId)?.mesh.position;const point=Array.isArray(pos)&&pos.length===3&&pos.every(Number.isFinite)?new THREE.Vector3(...pos):fallback;if(!point)return;combatAudio.play('explosion',point);titanFireburst.spawn(point,95,{count:graphics.profile.sparks>8?6:4});if(isMe){combatAudio.play('defeat');clearTimeout(respawnSoundTimer);if(player.hp<=0){destructionUntil=performance.now()+900;playerMesh.visible=false}}};
  const bossRoot=new THREE.Group();scene.add(bossRoot);bossRoot.visible=false;bossRoot.userData.hitRadius=180;
  const bossLabel=document.createElement('div');bossLabel.className='world-nameplate';bossLabel.hidden=true;bossLabel.innerHTML='<span>Titán del Nexo</span><small></small><div class="name-health"><i></i></div>';document.body.appendChild(bossLabel);
  const bossRemote={pvpRemote:true,playerId:'pvp-super-boss',type:'pilot',mesh:bossRoot,hp:0,maxHp:1000000,dead:1,aggressive:false,pilotName:'Titán del Nexo',pilotLevel:40};enemies.push(bossRemote);
@@ -3734,7 +3734,6 @@ if(PVP_MODE){
   for(const other of others){let r=remotes.get(other.id);if(!r){const mesh=new THREE.Group(),drones=new THREE.Group(),pet=new THREE.Group(),label=document.createElement('div');label.className='world-nameplate';label.innerHTML='<span></span><small></small><div class="name-health"><i></i></div>';document.body.appendChild(label);scene.add(mesh,drones,pet);label.setAttribute('role','button');label.tabIndex=0;label.onclick=()=>pvpSession.select(other.id);label.addEventListener('touchstart',e=>{e.preventDefault();e.stopPropagation();pvpSession.select(other.id)},{passive:false});label.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pvpSession.select(other.id)}};r={pvpRemote:true,playerId:other.id,type:'pilot',mesh,drones,pet,label,home:new THREE.Vector3(),goal:new THREE.Vector3(...other.pos),hp:1,maxHp:1,dead:0,aggressive:false,pilotName:'Invitado',pilotLevel:other.profile.level};mesh.position.copy(r.goal);remotes.set(other.id,r);enemies.push(r);
     for(let i=0;i<other.profile.droneCount;i++){const d=cloneClean(supportDrones[i].mesh);applySupportDesign(THREE,d,'original');d.visible=true;d.position.set((i%2?1:-1)*[78,135,195,250][Math.floor(i/2)],14,125+Math.floor(i/2)*40);d.rotation.set(0,0,0);drones.add(d)}
    }
-   if(!force&&r.hp>0&&other.hp<=0)titanFireburst.spawn(new THREE.Vector3(...other.pos),60,{count:3});
    if(r.drones.children.length!==other.profile.droneCount||r.droneStamp!==supportDrones[0]?.mesh.children.length){r.drones.clear();for(let i=0;i<other.profile.droneCount;i++){const d=cloneClean(supportDrones[i].mesh);applySupportDesign(THREE,d,'original');d.visible=true;d.position.set((i%2?1:-1)*78,14,125);r.drones.add(d)}r.droneStamp=supportDrones[0]?.mesh.children.length}
    const remoteDesign=other.profile.supportDroneSkin==='pearl'?'pearl':'original';if(r.supportSkin!==remoteDesign||r.supportSkinCount!==r.drones.children.length){for(const d of r.drones.children)applySupportDesign(THREE,d,remoteDesign);r.supportSkin=remoteDesign;r.supportSkinCount=r.drones.children.length}
    r.team=other.team;r.label.classList.toggle('ally',!!state.match&&other.team===me.team);r.label.classList.toggle('pvp-enemy',!!state.match&&other.team!==me.team);r.inHangar=other.hangar;r.hasPet=other.profile.explorerDrone;r.formation=other.profile.droneFormation;r.hp=other.hp;r.maxHp=other.profile.maxHp;r.shield=Number(other.shield)||0;r.maxShield=other.profile.maxShield||0;r.shipId=other.profile.shipId;r.pilotName=other.name;r.pilotLevel=other.profile.level;r.goal.set(...other.pos);if(r.mesh.position.distanceTo(r.goal)>600)r.mesh.position.copy(r.goal);r.mesh.visible=other.hp>0;if(other.aim){r.mesh.rotation.order='YXZ';r.mesh.rotation.set(other.aim[1],other.aim[0],0)}
