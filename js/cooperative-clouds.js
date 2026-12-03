@@ -14,7 +14,7 @@ export function createCloudLayerTexture(T){
  const texture=new T.DataTexture(data,size,size,T.RGBAFormat);texture.wrapS=texture.wrapT=T.RepeatWrapping;texture.minFilter=T.LinearMipmapLinearFilter;texture.magFilter=T.LinearFilter;texture.generateMipmaps=true;texture.needsUpdate=true;return texture;
 }
 export function cloudLayerCount(budget){return budget.cloudSteps<=18?2:budget.cloudSteps<=24?3:4}
-// Closed camera-space shells: only visible nearby sectors are shaded. All layers
+// Camera-space cloud shells: only visible nearby sectors are shaded. All layers
 // share one texture/draw call; distant sectors dissolve into opaque haze.
 export function mountCooperativeClouds(T,scene,{budget=()=>effectBudget('high')}={}){
  const noise=createCloudLayerTexture(T);
@@ -32,20 +32,20 @@ export function mountCooperativeClouds(T,scene,{budget=()=>effectBudget('high')}
    vec2 offset=eye.xy-vec2(0.,120.);float a=max(dot(ray.xy,ray.xy),.000001);
    float b=dot(offset,ray.xy),c=dot(offset,offset)-radius*radius;
    float wall=(-b+sqrt(max(0.,b*b-a*c)))/a;
-   float cap=100000.;if(abs(ray.z)>.00001){float hit=((ray.z>0.?1500.:-12800.)-eye.z)/ray.z;if(hit>0.)cap=hit;}
-   float distance=max(1.,min(wall,cap));vec3 p=eye+ray*distance;
-   // Cylindrical mapping repeats at the angular seam; planar end caps close
-   // both ends. Blend the mapping near their joint instead of exposing an edge.
+   // Keep the visible corridor open at both ends. Blend into distant clouds
+   // instead of intersecting a flat circular cap with the cylindrical wall.
+   float distance=max(1.,min(wall,6000.));vec3 p=eye+ray*distance;
    vec2 wallUv=vec2(atan(p.y-120.,p.x)/6.2831853*4.,p.z/4200.);
-   vec2 capUv=p.xy/4200.;float capBlend=1.-smoothstep(0.,260.,abs(wall-cap));
-   vec2 uv=cap<wall?capUv:mix(wallUv,capUv,capBlend);
+   float horizon=smoothstep(1800.,5000.,wall);
+   vec2 horizonUv=eye.xy/6500.+ray.xy/max(abs(ray.z),.25)*.55+vec2(eye.z/18000.,0.);
+   vec2 uv=mix(wallUv,horizonUv,horizon);
    vec3 tex=texture2D(noiseMap,uv+vec2(layer*.173+time*.0015,-layer*.219+time*.0007)).rgb;
    float tint=.5+.5*sin(p.z*.00065+p.x*.0005);
    vec3 shadow=mix(vec3(.21,.30,.47),vec3(.36,.27,.49),tint);
    float billow=smoothstep(.24,.78,tex.r);
    vec3 cloud=mix(shadow,vec3(.84,.88,.95),billow*.84)*( .85+tex.g*.3);
    float sectorFade=smoothstep(2200.,4300.,distance);
-   cloud=mix(cloud,vec3(.39,.44,.56),sectorFade);
+   cloud=mix(cloud,vec3(.39,.44,.56),sectorFade*.55);
    if(lightningPower>0.){vec3 delta=p-lightningPosition;float glow=exp(-dot(delta,delta)/490000.);cloud+=mix(lightningColor,lightningColor2,tint)*glow*lightningPower*(1.-sectorFade);}
    float alpha=i==0?1.:smoothstep(.28,.73,tex.r)*(.32/(1.+layer*.3))*(1.-sectorFade);
    if(i==0)color=cloud;else color=mix(color,cloud,alpha);

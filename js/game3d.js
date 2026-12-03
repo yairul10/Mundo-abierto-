@@ -24,7 +24,7 @@ import {AUTO_MISSILE_PRICE,buyAutoMissiles,toggleAutoMissiles,shouldAutoMissile}
 import {createBackgroundTextures} from './background-textures.js?v=441';
 import {effectBudget} from './effect-budget.js?v=440';
 import {createRefreshGate,batchStaticField} from './frame-work.js?v=439';
-import {mountCooperativeClouds,constrainCooperativePosition} from './cooperative-clouds.js?v=484';
+import {mountCooperativeClouds,constrainCooperativePosition} from './cooperative-clouds.js?v=485';
 import {createInfernoCombat} from './inferno.js?v=441';
 import {combatBoosterTimers as damageBoosterTimers,projectileMultiplier,activeDamageBooster,damageBoosterMultiplier} from './damage-boosters.js?v=478';
 import {createWreckVisibility} from './wreck-visibility.js?v=390';
@@ -74,7 +74,7 @@ import {FORMATIONS,normalizeHangar,formationBonus,boosterBonus,laserBoosterBonus
 import {mountHangarUI} from './hangar-ui.js?v=ship-info1';
 import {selectCompanionTask,companionMode} from './companion-priority.js?v=359';
 import {mountCompanionControls} from './companion-controls.js?v=378';
-import {sharedRequested,startSharedSession} from './shared-session.js?v=528';
+import {sharedRequested,startSharedSession} from './shared-session.js?v=529';
 import {initialPvpPilot,readOfflinePilot} from './pvp-loadout.js?v=drone1';
 import {createHangarEditor,serializeHangarEditor} from './pvp-hangar.js?v=drone1';
 import {advancedEnemyScale,scaledHealth,segmentDistance,GRAVEYARD,createGraveyard,createScrapCombat,linkScrapPairs,placeScrapPairs,rejoinScrapPair} from './graveyard.js?v=390';
@@ -3818,6 +3818,7 @@ window.cosmosModelsReady=new Promise(resolve=>{
  };
  setTimeout(poll,120);
 });
+
 
 
 

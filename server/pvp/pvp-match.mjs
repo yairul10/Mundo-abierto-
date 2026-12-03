@@ -7,9 +7,9 @@ import {WORLD,equip,reset,importRoster,changeFormation} from './world-rules.mjs'
 import {stepCombat,volley,ability} from './combat.mjs';
 import {PVP_SKILLS,validSkills,equippedSkills,activateSkill} from './skills.mjs';
 export const PVP_RADIUS=2200;
-// Arena 20: five minutes to explore, then a two-minute shrinking safe zone.
+// Arena 20 and team matches: shrink the zone after five minutes. Clan wars keep their own rules.
 export function arenaSafeRadius(match,now){
- if(match.mode!=='arena20'||match.status!=='active'||!match.deadline)return null;
+ if(!['arena20','2v2','5v5'].includes(match.mode)||match.clanWar||match.status!=='active'||!match.deadline)return null;
  return Math.max(0,arenaRadius(match)*(1-Math.max(0,now-match.deadline)/120000));
 }
 export function applyArenaZone(s,now,elapsedMs){
@@ -157,7 +157,7 @@ export function advancePvp(s,now){
  if(aliveTeams.size<2){if(expired.length)finishPvp(s,now,alive[0]?.id||null,'disconnect');else resolveDuelRound(s,now,alive[0]?.id||null);return}
  if(alive.some(p=>!p.connected)){m.paused=true;m.deadline+=dt;s.simTime=now;return}
  m.paused=false;
- if(m.mode!=='arena20'&&now>=m.deadline){const team=m.clanWar?warTimeWinner(s.players):null;resolveDuelRound(s,now,team?s.players.find(p=>p.team===team&&p.hp>0)?.id||null:null,'time');return}
+ if((m.mode==='1v1'||m.clanWar)&&now>=m.deadline){const team=m.clanWar?warTimeWinner(s.players):null;resolveDuelRound(s,now,team?s.players.find(p=>p.team===team&&p.hp>0)?.id||null:null,'time');return}
  applyArenaZone(s,now,dt);recordEliminations(s,now);
  const zoneSurvivors=s.players.filter(p=>p.hp>0&&!p.exiting);if(new Set(zoneSurvivors.map(p=>p.team)).size<2){resolveDuelRound(s,now,zoneSurvivors[0]?.id||null,'zone');return}
  advancePracticeBot(s,now,(a,b)=>canDamage(s,a,b));
@@ -226,5 +226,6 @@ export async function pvpMessage(world,s,p,m,ws,now){
  }else return;
  world.worldSave(s,['ready','skills','team','teamSwap','leave','practicePause'].includes(m.type));if(error)ws.send(JSON.stringify({type:'error',error}));world.worldBroadcast(s);
 }
+
 
 
