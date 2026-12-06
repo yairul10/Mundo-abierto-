@@ -35,11 +35,15 @@ export function mountCooperativeClouds(T,scene,{budget=()=>effectBudget('high')}
    // Keep the visible corridor open at both ends. Blend into distant clouds
    // instead of intersecting a flat circular cap with the cylindrical wall.
    float distance=max(1.,min(wall,6000.));vec3 p=eye+ray*distance;
-   vec2 wallUv=vec2(atan(p.y-120.,p.x)/6.2831853*4.,p.z/4200.);
+   // Both projections are continuous; blend sampled clouds, not coordinates.
+   // Interpolating coordinates across repeating textures produces visible rings.
+   vec2 wallUv=vec2((p.x+p.z*.6)/4200.,(p.y-120.+p.z*.25)/4200.);
    float horizon=smoothstep(1800.,5000.,wall);
    vec2 horizonUv=eye.xy/6500.+ray.xy/max(abs(ray.z),.25)*.55+vec2(eye.z/18000.,0.);
-   vec2 uv=mix(wallUv,horizonUv,horizon);
-   vec3 tex=texture2D(noiseMap,uv+vec2(layer*.173+time*.0015,-layer*.219+time*.0007)).rgb;
+   vec2 drift=vec2(layer*.173+time*.0015,-layer*.219+time*.0007);
+   vec3 wallTex=texture2D(noiseMap,wallUv+drift).rgb;
+   vec3 horizonTex=texture2D(noiseMap,horizonUv+drift).rgb;
+   vec3 tex=mix(wallTex,horizonTex,horizon);
    float tint=.5+.5*sin(p.z*.00065+p.x*.0005);
    vec3 shadow=mix(vec3(.21,.30,.47),vec3(.36,.27,.49),tint);
    float billow=smoothstep(.24,.78,tex.r);
