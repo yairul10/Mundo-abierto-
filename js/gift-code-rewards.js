@@ -1,3 +1,4 @@
+import {addAutoTime} from './auto-time.js?v=1';
 // Apply the reward and its receipt to one save object. The caller must persist
 // the returned save atomically, and keep receipts with every cloud backup.
 const MATERIALS=new Set(['chatarra','aleacion','nucleo','reliquia','nucleoNexo']);
@@ -28,6 +29,8 @@ export function applyGiftReceipt(source,receipt){
   if(typeof current!=='number'||!Number.isFinite(current)||current<0||current+value>86400)throw Error('booster_capacity');
   copy.boosters[key]=current+value;
  }
+ // Auto Pro is accounted by the server ledger, not by a reusable device balance.
+ copy.autoTime=addAutoTime(copy.autoTime,{auto:reward.autoTime?.auto??0});
  copy.giftCodeReceipts=[...seen,receipt.id];
  return {pilot:copy,applied:true};
 }

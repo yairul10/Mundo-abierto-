@@ -87,7 +87,7 @@ export function attack(s,p,m,now){
  updateProtection(p,now);if(!combatEligible(p,now))return null;
  const clean={...m,shots:Array.isArray(m.shots)?m.shots.map(x=>({...x,crit:Math.random()<.15+(p.profile.special.crit||0)*.01})):null};
  const npcs=ensureArenaEnemies(s,now);
- if(m.autoFarm===true&&(!p.adminShipAllowed||p.duelId||zoneOf(p)!=='pve'||!npcs.some(npc=>npc.id===m.targetId&&canDamage(p,npc,now))))return null;
+ if(m.autoFarm===true&&(!(p.autoProUntil>now)||p.duelId||zoneOf(p)!=='pve'||!npcs.some(npc=>npc.id===m.targetId&&canDamage(p,npc,now))))return null;
  const targets=[...s.players,...npcs],target=targets.find(x=>x.id===m.targetId&&canDamage(p,x,now));
  if(m.weapon==='explorer'&&(!target||(target.skillUntil?.interference||0)>now))return null;
  const combat={players:targets,bullets:s.bullets||[],canDamage};const bullets=volley(combat,p,clean,now);for(const b of bullets||[]){b.combatZone=zoneOf(p);b.duelId=p.duelId||null;b.noRewards=p.profile.shipId==='adminpod'}s.bullets=combat.bullets;return bullets;

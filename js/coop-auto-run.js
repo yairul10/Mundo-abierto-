@@ -7,7 +7,7 @@ export function coopAutoShouldRepeat(config,reason='completed'){
  const value=coopAutoConfig(config);return reason==='defeat'?value.repeatOnDefeat:reason==='completed'&&value.repeat;
 }
 export function canRepeatCoopRoom(snapshot,pilot,reason='completed'){
- if(!snapshot?.room||snapshot.match||pilot?.adminShipAllowed!==true||snapshot.rules?.autoFarmPro!==true)return false;
+ if(!snapshot?.room||snapshot.match||!(Number(pilot?.autoProSeconds)>0||Number(pilot?.autoProUntil)>Number(snapshot?.serverTime))||snapshot.rules?.autoFarmPro!==true)return false;
  if(reason==='defeat')return pilot.coopEliminated===true&&pilot.hp<=0&&pilot.livesRemaining===0&&Number.isInteger(pilot.coopDeaths)&&pilot.coopDeaths>=2;
  return reason==='completed'&&pilot.hp>0&&!pilot.coopEliminated;
 }
