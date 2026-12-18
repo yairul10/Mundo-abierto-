@@ -1,3 +1,4 @@
+import {giftRoute} from '../gift-codes/routes.mjs';
 // Cosmos Legacy Google Play Games identity endpoint.
 // Deploy as a separate Cloudflare Worker with D1 DB, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and SESSION_SIGNING_KEY bindings.
 // Do not deploy over the existing guest backup Worker without routing review.
@@ -31,10 +32,21 @@ export default {
   if(request.method==='OPTIONS'&&origins.has(origin))return new Response(null,{status:204,headers:{'access-control-allow-origin':origin,'access-control-allow-methods':'GET,PUT,POST,OPTIONS','access-control-allow-headers':'Content-Type,Authorization','vary':'Origin'}});
   if(origin&&!origins.has(origin))return reply({error:'origin_not_allowed'},403);
   const pathname=new URL(request.url).pathname;
-  if(!['/v1/play-games/session','/v1/play-games/save','/v1/play-games/me'].includes(pathname))return reply({error:'not_found'},404,origin);
+  if(!['/v1/play-games/session','/v1/play-games/save','/v1/play-games/me','/v1/gifts/admin','/v1/gifts/claims','/v1/gifts/redeem'].includes(pathname))return reply({error:'not_found'},404,origin);
   if(!env.DB||!env.GOOGLE_CLIENT_ID||!env.GOOGLE_CLIENT_SECRET||!env.SESSION_SIGNING_KEY)return reply({error:'not_configured'},503,origin);
   const bodyLimit=pathname==='/v1/play-games/save'&&request.method==='PUT'?MAX_SAVE_BYTES:65536;
   if(Number(request.headers.get('content-length')||0)>bodyLimit)return reply({error:'too_large'},413,origin);
+  if(pathname.startsWith('/v1/gifts/')){
+   const playerId=await sessionPlayer(request,env);
+   if(!playerId)return reply({error:'unauthorized'},401,origin);
+   if(request.method==='POST'){
+    let raw;try{raw=await readSaveBody(request)}catch{return reply({error:'too_large'},413,origin)}
+    if(new TextEncoder().encode(raw).length>8192)return reply({error:'too_large'},413,origin);
+    request=new Request(request.url,{method:'POST',headers:request.headers,body:raw});
+   }
+   const response=await giftRoute({request,env,playerId,path:pathname});
+   return reply(response.body,response.status,origin);
+  }
   if(pathname==='/v1/play-games/me'){
    if(request.method!=='GET')return reply({error:'method_not_allowed'},405,origin);
    const playerId=await sessionPlayer(request,env);
@@ -53,8 +65,13 @@ export default {
     const input=JSON.parse(raw);
     if(!Number.isSafeInteger(input.revision)||input.revision<0||!input.progress||typeof input.progress!=='object'||Array.isArray(input.progress))return reply({error:'invalid_save'},400,origin);
     const payload=JSON.stringify(input.progress);
-    const current=await env.DB.prepare('SELECT revision FROM player_saves WHERE player_id=?').bind(playerId).first();
+    const current=await env.DB.prepare('SELECT payload,revision FROM player_saves WHERE player_id=?').bind(playerId).first();
     if((current?.revision??0)!==input.revision)return reply({error:'revision_conflict',currentRevision:current?.revision??0},409,origin);
+    // Older clients must not erase acknowledged gift receipts while retaining the reward.
+    const stored=current?.payload?JSON.parse(current.payload):{};
+    const existing=Array.isArray(stored.giftCodeReceipts)?stored.giftCodeReceipts:[];
+    const incoming=Array.isArray(input.progress.giftCodeReceipts)?new Set(input.progress.giftCodeReceipts):new Set();
+    if(existing.some(id=>!incoming.has(id)))return reply({error:'gift_history_conflict'},409,origin);
     const result=await env.DB.prepare('INSERT INTO player_saves(player_id,save_version,revision,payload,updated_at) VALUES(?,1,1,?,CURRENT_TIMESTAMP) ON CONFLICT(player_id) DO UPDATE SET revision=revision+1,payload=excluded.payload,updated_at=CURRENT_TIMESTAMP WHERE revision=?').bind(playerId,payload,input.revision).run();
     if(result.meta?.changes!==1)return reply({error:'revision_conflict'},409,origin);
     return reply({stored:true,revision:input.revision+1},200,origin);

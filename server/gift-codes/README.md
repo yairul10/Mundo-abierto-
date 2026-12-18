@@ -1,0 +1,7 @@
+# Códigos de regalo
+
+Esta función requiere un despliegue coordinado, aún no realizado. El módulo `server/cloud-save/composed-worker.mjs` conserva la ruta de copia de invitados verificada en la versión desplegada e incorpora las rutas `/v1/gifts/*` usando la misma base D1. Antes de publicar, verificar que el Worker activo no cambió y conservar todos sus bindings y secretos. Ejecutar `0001-gift-codes.sql` mediante la migración correspondiente antes de habilitarlas. Configurar `CHAT_ADMIN_IDS` en ese Worker con el mismo ID de cuenta o ID derivado del administrador empleado en PvP; los bindings de un Worker no se comparten automáticamente con otro.
+
+Los regalos se canjean solo en PvE con cuenta Play Games. Un recibo se conserva en la base aunque se pierda la respuesta, y el cliente vuelve a solicitarlo. El recibo y el premio se guardan juntos y el historial se incluye en el respaldo de nube. Los límites y el vencimiento se validan en la base. La restauración de una copia anterior puede recuperar los premios cuyo recibo falta. Esta integración necesita pruebas con la composición real del Worker, varias cuentas, reconexiones y restauraciones antes de publicarse.
+
+Los guardados de progreso continúan siendo modificables por el cliente bajo la arquitectura existente; este sistema no transforma los créditos o el inventario en una economía autoritativa. Los canjes se limitan a 15 intentos por cuenta por minuto mediante D1. Evaluar controles adicionales contra creación masiva de cuentas antes de producción.

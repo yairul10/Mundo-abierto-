@@ -51,3 +51,10 @@ test('body limits count UTF-8 bytes and an oversized request preserves an existi
  assert.ok(body.length<MAX_SAVE_BYTES);assert.ok(encoder.encode(body).length>MAX_SAVE_BYTES);
  assert.equal((await f.call('PUT',body)).status,413);assert.equal(f.saved.payload,before);assert.equal(f.saved.revision,1);assert.equal(f.writes,1);
 });
+test('an older client cannot erase gift receipts while preserving a previously granted balance',async()=>{
+ const f=await fixture();
+ assert.equal((await f.call('PUT',JSON.stringify({revision:0,progress:{gold:200,giftCodeReceipts:['REGALO']}}))).status,200);
+ const stale=await f.call('PUT',JSON.stringify({revision:1,progress:{gold:200}}));
+ assert.equal(stale.status,409);assert.equal((await stale.json()).error,'gift_history_conflict');
+ assert.equal(JSON.parse(f.saved.payload).giftCodeReceipts[0],'REGALO');
+});
