@@ -1,4 +1,5 @@
-import {mountGiftCodes} from './gift-code-ui.js?v=1';
+import {normalizeAutoTime,consumeAutoTime} from './auto-time.js?v=1';
+import {mountGiftCodes} from './gift-code-ui.js?v=2';
 import {renderShipInfo,bindShipInfo} from './ship-info.js?v=1';
 import {applySupportDesign,supportDesignSelected,supportDroneDamageMultiplier} from './support-drone-design.js?v=2';
 import {applyExplorerDesign} from './explorer-design.js?v=1';
@@ -61,7 +62,7 @@ import {saveBossReceipts} from './pvp-boss-rewards.js?v=singlekill1';
 import {proMultiplier,proRewardMultiplier,proPopulation} from './pro-enemies.js?v=432';
 import {shipThumbnail} from './ship-preview-catalog.js?v=355';
 import {createFarmPilot} from './farm-pilot.js?v=491';
-import {mountFarmPilotUI} from './farm-pilot-ui.js?v=367';
+import {mountFarmPilotUI} from './farm-pilot-ui.js?v=auto1';
 import {GRAPHICS_KEY,FRAME_RATE_KEY,normalizeFrameRate,initialGraphicsLevel,createFrameLimiter,createGraphicsController,renderRatio,mountGraphicsSettings,isGraphicsRecoveryReload} from './graphics-settings.js?v=438';
 import {createModelLoadQueue} from './model-load-queue.js?v=229';
 import {TITAN_BOMB_FUSE,titanBombProgress,createTitanEffects} from './titan-effects.js?v=352';
@@ -75,7 +76,7 @@ import {FORMATIONS,normalizeHangar,formationBonus,boosterBonus,laserBoosterBonus
 import {mountHangarUI} from './hangar-ui.js?v=ship-info1';
 import {selectCompanionTask,companionMode} from './companion-priority.js?v=359';
 import {mountCompanionControls} from './companion-controls.js?v=378';
-import {sharedRequested,startSharedSession} from './shared-session.js?v=529';
+import {sharedRequested,startSharedSession} from './shared-session.js?v=auto1';
 import {initialPvpPilot,readOfflinePilot} from './pvp-loadout.js?v=drone1';
 import {createHangarEditor,serializeHangarEditor} from './pvp-hangar.js?v=drone1';
 import {advancedEnemyScale,scaledHealth,segmentDistance,GRAVEYARD,createGraveyard,createScrapCombat,linkScrapPairs,placeScrapPairs,rejoinScrapPair} from './graveyard.js?v=390';
@@ -3433,7 +3434,7 @@ let farmPilot=null,farmUI=null,farmUiTick=0;
 if(!PVP_MODE){
  let config={};try{config=JSON.parse(safeStorageGet(SAVE_KEY+'.farmPilot')||'{}')}catch{}
  farmPilot=createFarmPilot(config);
- farmUI=mountFarmPilotUI({pilot:farmPilot,level:()=>player.level,onStart:resetDockControls,persist:c=>safeStorageSet(SAVE_KEY+'.farmPilot',JSON.stringify(c))});
+ farmUI=mountFarmPilotUI({pilot:farmPilot,level:()=>player.level,remaining:()=>normalizeAutoTime(player.autoTime).auto,onStart:resetDockControls,persist:c=>safeStorageSet(SAVE_KEY+'.farmPilot',JSON.stringify(c))});
  if(!PVP_MODE)mountPvpControlEditor({realm:window.MUNDO_PLAY_MODE?.mode||'normal',isHangarOpen:()=>docked,pve:true});
  const manual=e=>{if(e.target.closest?.('#farmAutoBtn,#farmAutoMenu,[data-audio-resume]'))return;if(farmPilot.running){farmPilot.stop();farmUI.refresh()}};
  document.addEventListener('pointerdown',manual,true);
@@ -3456,9 +3457,11 @@ function farmBasePoint(){
  return currentStation().position.clone().add(new THREE.Vector3(0,150,0));
 }
 let farmObstacles=[],farmObstacleAt=-Infinity,farmBase=null,farmObstacleSector=null;
-function farmInput(dt,now){
+function farmInput(dt,now,elapsed){
  if(!farmPilot?.running)return null;
  const paused=!$('shopPanel').classList.contains('hidden')||systemMap.open||farmUI.open||!panel.classList.contains('hidden')||document.body.classList.contains('journal-open')||document.body.classList.contains('portrait-blocked');
+ const time=consumeAutoTime(player.autoTime,'auto',elapsed,{running:true,paused:paused||document.hidden||!document.hasFocus()||graphicsLost||player.hp<=0||recoveryPending});player.autoTime=time.balances;
+ if(time.expired){farmPilot.stop('Tiempo de AUTO agotado · canjea un código');farmUI.refresh();save();window.dispatchEvent(new Event('cosmos:progress-saved'));return null}
  if(now-farmObstacleAt>500||farmObstacleSector!==activeSector){farmObstacleSector=activeSector;farmObstacleAt=now;farmBase=farmBasePoint();farmObstacles=asteroidField.visible?asteroidRocks.filter(o=>o.position.distanceToSquared(playerMesh.position)<700*700).map(o=>({position:o.position,radius:Math.max(o.scale.x,o.scale.y,o.scale.z)*1.5})):[];}
  const command=farmPilot.tick({pvp:PVP_MODE,active:!document.hidden&&document.hasFocus()&&!graphicsLost,dead:player.hp<=0||recoveryPending,paused,abilityReady:classAbilityTime<=0&&classAbilityCd<=0,position:playerMesh.position,hp:player.hp,maxHp:player.maxHp,gold:player.gold,repairCost:Math.ceil(Math.max(0,player.maxHp-player.hp)*.3),robot:player.repairRobot,docked,landing,base:farmBase,sector:activeSector,level:player.level,routes:sectorPortalRoutes(),enemies,drops,safe:inSafeZone,center:currentSector(),radius:currentSector().radius,obstacles:farmObstacles,attacks:enemyShots.concat(titanProjectiles)},now/1000);
  if(!farmPilot.running)farmUI.refresh();
@@ -3482,7 +3485,7 @@ function canRunPvpFarm(){
   &&!document.body.matches('.journal-open,.portrait-blocked')&&!document.activeElement?.matches('input,textarea,select');
 }
 function stopPvpFarm(){
- pvpFarmResume=false;pvpFarmRunning=false;pvpFarmTarget=null;coopFarmPilot.reset();
+ pvpFarmResume=false;pvpFarmRunning=false;pvpFarmTarget=null;pvpSession?.autoProHeartbeat(false);coopFarmPilot.reset();
  pvpFarmButton?.setAttribute('aria-pressed','false');if(pvpFarmButton)pvpFarmButton.textContent='AUTO PRO';pvpFarmLastStatus='';
 }
 async function repeatCoopFarm(reason='completed'){
@@ -3499,10 +3502,12 @@ function pvpFarmInput(dt){
  if(!ready){if(pvpFarmRunning)stopPvpFarm();return null}
  if(pvpFarmResume&&ready){pvpFarmResume=false;if(activeProfile(localStorage)===pvpFarmResumeOwner){coopFarmPilot.reset();pvpFarmRunning=true;pvpFarmButton.setAttribute('aria-pressed','true')}}
  if(!pvpFarmRunning)return null;
+ pvpSession.autoProHeartbeat(true);
+ if(!pvpSession.autoProActive){pvpFarmButton.textContent='ESPERA';return null}
  if(!pvpSession.paralyzed&&coopAutoSettings.repeat&&pvpSession.coopStopReached(coopAutoSettings.stop)){void repeatCoopFarm();return null}
  const candidates=enemies.filter(e=>!e.dead&&e.hp>0&&pvpSession.canFarmTarget(e.playerId));
  const command=coopFarmPilot.tick({position:playerMesh.position,hp:player.hp,maxHp:player.maxHp,safe:pvpSession.zone==='base',paralyzed:pvpSession.paralyzed,robot:(pvpSession.profile?.repairRobotLevel||0)>0,canFight:pvpSession.canFight,enemies:candidates.map(e=>({id:e.playerId,position:e.mesh.position,hp:e.hp})),threats:pvpFarmThreats()},performance.now()/1000);
- pvpFarmButton.textContent=pvpSession.paralyzed?'EN ESPERA':coopFarmPilot.retreating?'REPARAR':'AUTO PRO';pvpFarmButton.title=coopFarmPilot.status;if(pvpFarmLastStatus!==coopFarmPilot.status){pvpFarmLastStatus=coopFarmPilot.status;lootToast(pvpFarmLastStatus);}
+ pvpFarmButton.textContent=pvpSession.paralyzed?'EN ESPERA':coopFarmPilot.retreating?'REPARAR':'AUTO PRO';pvpFarmButton.title=coopFarmPilot.status+' · Tiempo disponible: '+Math.ceil(pvpSession.autoProSeconds/60)+' min';if(pvpFarmLastStatus!==coopFarmPilot.status){pvpFarmLastStatus=coopFarmPilot.status;lootToast(pvpFarmLastStatus);}
  pvpFarmTarget=candidates.find(e=>e.playerId===command.targetId)||null;
  if(command.yaw!==undefined){const angle=Math.atan2(Math.sin(command.yaw-yaw),Math.cos(command.yaw-yaw)),turn=Math.min(1,dt*3);yaw+=angle*turn;pitch+=(command.pitch-pitch)*turn;if(Math.abs(angle)>.7)command.throttle=0;}
  if(coopFarmPilot.retreating){fireHeld=false;lockedEnemy=null;explorerThreat=null;explorerManualTarget=null;explorerManualUntil=0;explorerThreats.clear();lockFrame.classList.add('hidden');}
@@ -3511,7 +3516,7 @@ function pvpFarmInput(dt){
  return command;
 }
 function loop(now){if(document.getElementById('worldLoading')){last=now;requestAnimationFrame(loop);return}const elapsed=Math.max(0,Math.min(1,(now-last)/1000)),dt=Math.min(elapsed,.04);last=now;
-const autoInput=PVP_MODE?pvpFarmInput(dt):farmInput(dt,now);
+const autoInput=PVP_MODE?pvpFarmInput(dt):farmInput(dt,now,elapsed);
 if(player.hp>0&&player.hp/player.maxHp<=.25&&!docked&&!landing&&!recoveryPending&&panel.classList.contains('hidden')&&!document.body.classList.contains('journal-open'))combatAudio.play('lowLife');
 const enginePower=Math.min(1,Math.hypot((autoInput?.throttle??joy.throttle)+(keys.w||keys.arrowup?1:0)-(keys.s||keys.arrowdown?1:0),(autoInput?.strafe??joy.strafe??0)+(keys.d?1:0)-(keys.a?1:0)));
 combatAudio.setEngine(enginePower,player.hp>0&&!recoveryPending&&!graphicsLost&&!docked&&!landing&&panel.classList.contains('hidden')&&!systemMap.open&&!farmUI?.open&&!document.body.classList.contains('journal-open')&&!document.body.classList.contains('portrait-blocked')&&(!pvpSession||pvpSession.active&&!pvpHangar));

@@ -12,3 +12,9 @@ test('entrega y recibo se aplican juntos y un reintento no duplica',()=>{
 test('un potenciador lleno no entrega parcialmente otros premios',()=>{
  const original={gold:3,boosters:{damage3:86300}};assert.throws(()=>applyGiftReceipt(original,receipt),/booster_capacity/);assert.equal(original.gold,3);
 });
+test('códigos acumulan tiempo separado sin duplicarse en un reintento',()=>{
+ const gift={id:'TIEMPO',rewards:{credits:0,materials:{},boosters:{},autoTime:{auto:3600,autoPro:1200}}};
+ const first=applyGiftReceipt({gold:1,autoTime:{auto:60,autoPro:0}},gift);
+ assert.deepEqual(first.pilot.autoTime,{auto:3660,autoPro:0});
+ assert.deepEqual(applyGiftReceipt(first.pilot,gift).pilot.autoTime,{auto:3660,autoPro:0});
+});

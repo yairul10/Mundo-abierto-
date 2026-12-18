@@ -35,9 +35,9 @@ test('defeat repetition is an independent opt-in and survives saved settings',()
 });
 test('only a server-confirmed second cooperative death permits defeat repetition',()=>{
  const snapshot={room:{status:'active'},rules:{autoFarmPro:true}};
- const dead={hp:0,coopEliminated:true,coopDeaths:2,livesRemaining:0,adminShipAllowed:true};
+ const dead={hp:0,coopEliminated:true,coopDeaths:2,livesRemaining:0,autoProSeconds:100};
  assert.equal(canRepeatCoopRoom(snapshot,dead,'defeat'),true);
- for(const patch of [{hp:100},{coopEliminated:false},{coopDeaths:1},{livesRemaining:1},{adminShipAllowed:false},{coopDeaths:undefined}]){
+ for(const patch of [{hp:100},{coopEliminated:false},{coopDeaths:1},{livesRemaining:1},{autoProSeconds:0},{coopDeaths:undefined}]){
   assert.equal(canRepeatCoopRoom(snapshot,{...dead,...patch},'defeat'),false);
  }
  assert.equal(canRepeatCoopRoom({...snapshot,match:{mode:'1v1'}},dead,'defeat'),false);
@@ -49,7 +49,7 @@ test('only a server-confirmed second cooperative death permits defeat repetition
 });
 test('second-death repeat waits for the backup, creates a fresh private and resumes only once',async()=>{
  const session=store(),events=[],snapshot={room:{status:'active'},rules:{autoFarmPro:true}};
- const dead={hp:0,coopEliminated:true,coopDeaths:2,livesRemaining:0,adminShipAllowed:true};
+ const dead={hp:0,coopEliminated:true,coopDeaths:2,livesRemaining:0,autoProSeconds:100};
  const config={repeat:false,repeatOnDefeat:true};let running=true,release,choice;
  const allowed=()=>running&&coopAutoShouldRepeat(config,'defeat')&&canRepeatCoopRoom(snapshot,dead,'defeat');
  const task=prepareCoopRepeat({session,owner:'play:p',realm:'normal',now:10000,shouldContinue:allowed,

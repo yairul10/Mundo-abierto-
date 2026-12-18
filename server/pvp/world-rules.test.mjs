@@ -68,8 +68,10 @@ console.log('Zone rules: hostile collisions, protected base/hangar and paid-choi
  const farm={autoFarm:true,weapon:'laser',targetId:'pvp-gran-titan',shots:[shot]};
  assert.equal(attack(s,admin,farm,t),null,'ordinary account cannot use AUTO Pro');
  admin.adminShipAllowed=true;
+ assert.equal(attack(s,admin,farm,t),null,'admin requires time as well');
+ admin.autoProUntil=t+5000;
  assert.equal(attack(s,admin,{...farm,targetId:other.id},t),null,'players are invalid targets');
- assert(attack(s,admin,farm,t),'admin can fire at a PvE-zone NPC');
+ assert(attack(s,admin,farm,t),'a paid session can fire at a PvE-zone NPC');
  admin.pos=[4100,120,0];
  assert.equal(attack(s,admin,farm,t+1000),null,'AUTO Pro is blocked in the hostile zone');
  admin.pos=[1000,120,0];admin.duelId='active-duel';
