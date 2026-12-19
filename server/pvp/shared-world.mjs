@@ -171,9 +171,9 @@ export class SharedWorld extends DurableObject {
    if(m.active!==true){old?.stop();this.autoProSessions.delete(p.id);p.autoProUntil=0;}
    else if(!p.testGuest&&p.connected&&p.hp>0&&!p.death&&!p.exiting&&!p.hangar&&!p.duelId&&this.env.CLANS_DB){
     let session=old;if(!session){session=createAutoProSession({charge:args=>chargeAutoPro(this.env.CLANS_DB,args)});this.autoProSessions.set(p.id,session)}
-    if(!session.pending&&!session.allowed(now)){
-     try{const grant=await session.buySecond(p.accountId,now);if(p.connected&&this.autoProSessions.get(p.id)===session&&grant.active){p.autoProSeconds=grant.remaining;p.autoProUntil=grant.allowedUntil}}
-     catch(e){p.autoProUntil=0;if(e.message==='auto_pro_insufficient')p.autoProSeconds=0;session.stop();this.autoProSessions.delete(p.id)}
+    if(!session.pending&&session.needsRenewal(now)&&(!session.active||p.autoProSeconds>0)){
+     try{const grant=await session.buySecond(p.accountId,now,p.autoProSeconds);if(p.connected&&this.autoProSessions.get(p.id)===session&&grant.active){p.autoProSeconds=grant.remaining;p.autoProUntil=grant.allowedUntil}}
+     catch(e){if(e.message==='auto_pro_insufficient')p.autoProSeconds=0;if(!session.allowed(Date.now())){p.autoProUntil=0;session.stop();this.autoProSessions.delete(p.id)}}
     }
    }
   }else if(m.type==='boosterPause'){p.boostersPaused=m.paused===true;}else if(m.type==='rankings'){if(now-(a.rankingsAt||0)<3000)return;a.rankingsAt=now;ws.serializeAttachment(a);this.worldSave(s,true);ws.send(JSON.stringify(rankings(this.ctx,p.id)));}

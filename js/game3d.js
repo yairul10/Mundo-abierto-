@@ -1,5 +1,5 @@
 import {normalizeAutoTime,consumeAutoTime} from './auto-time.js?v=1';
-import {mountGiftCodes} from './gift-code-ui.js?v=2';
+import {mountGiftCodes} from './gift-code-ui.js?v=3';
 import {renderShipInfo,bindShipInfo} from './ship-info.js?v=1';
 import {applySupportDesign,supportDesignSelected,supportDroneDamageMultiplier} from './support-drone-design.js?v=2';
 import {applyExplorerDesign} from './explorer-design.js?v=1';
