@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {applyEspectroSkin,resetEspectroSkin} from '../js/espectro-skins.mjs';
+import {applyEspectroSkin,resetEspectroSkin} from '../js/espectro-skins.js';
 function fixture(){
  let resolve, reject;const pending=[];
  const THREE={SRGBColorSpace:'srgb',TextureLoader:class{load(url,ok,_,fail){resolve=ok;reject=fail;pending.push(url);return {}}}};
