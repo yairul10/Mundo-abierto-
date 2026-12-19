@@ -18,3 +18,17 @@ test('códigos acumulan tiempo separado sin duplicarse en un reintento',()=>{
  assert.deepEqual(first.pilot.autoTime,{auto:3660,autoPro:0});
  assert.deepEqual(applyGiftReceipt(first.pilot,gift).pilot.autoTime,{auto:3660,autoPro:0});
 });
+
+test('entrega el diseño junto con su recibo sin duplicar y conserva los demás datos',()=>{
+ const original={gold:4,ownedCosmetics:['otro'],giftCodeReceipts:[]};
+ const gift={id:'LAVA1',rewards:{credits:0,materials:{},boosters:{},cosmetics:['espectro-lava']}};
+ const result=applyGiftReceipt(original,gift);assert.deepEqual(result.pilot.ownedCosmetics,['otro','espectro-lava']);
+ assert.deepEqual(result.pilot.giftCodeReceipts,['LAVA1']);assert.deepEqual(original.ownedCosmetics,['otro']);
+ assert.equal(applyGiftReceipt(result.pilot,gift).applied,false);
+ assert.throws(()=>applyGiftReceipt(original,{...gift,rewards:{...gift.rewards,cosmetics:['otro']}}));
+});
+test('recupera el diseño de un recibo ya guardado sin repetir otras recompensas',()=>{
+ const gift={id:'LAVA1',rewards:{credits:50,materials:{},boosters:{},cosmetics:['espectro-lava']}};
+ const out=applyGiftReceipt({gold:50,giftCodeReceipts:['LAVA1']},gift);
+ assert.equal(out.applied,true);assert.equal(out.pilot.gold,50);assert.deepEqual(out.pilot.ownedCosmetics,['espectro-lava']);
+});

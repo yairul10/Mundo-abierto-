@@ -29,10 +29,13 @@ export function validateGiftDefinition(input,now=Date.now()){
  const materials=amounts(input.materials,MATERIALS,LIMITS.material);
  const boosters=amounts(input.boosters,BOOSTERS,LIMITS.booster);
  const autoTime=amounts(input.autoTime,AUTOMATION,30*24*60*60);
- if(!credits&&!Object.keys(materials).length&&!Object.keys(boosters).length&&!Object.keys(autoTime).length)throw Error('empty_reward');
+ const cosmetics=input.cosmetics===undefined?[]:input.cosmetics;
+ if(!Array.isArray(cosmetics)||cosmetics.some(x=>x!=='espectro-lava')||new Set(cosmetics).size!==cosmetics.length)throw Error('invalid_reward');
+ if(!credits&&!Object.keys(materials).length&&!Object.keys(boosters).length&&!Object.keys(autoTime).length&&!cosmetics.length)throw Error('empty_reward');
  const maxUses=input.maxUses??null;
  if(maxUses!==null&&(!integer(maxUses,LIMITS.maxUses)||maxUses===0))throw Error('invalid_limit');
  const expiresAt=input.expiresAt??null;
  if(expiresAt!==null&&(!Number.isSafeInteger(expiresAt)||expiresAt<=now))throw Error('invalid_expiration');
- return {code,rewards:{credits,materials,boosters,autoTime},maxUses,expiresAt};
+ return {code,rewards:{credits,materials,boosters,autoTime,...(cosmetics.length?{cosmetics}:{})},maxUses,expiresAt};
 }
+

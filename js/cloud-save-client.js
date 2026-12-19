@@ -3,7 +3,7 @@ import {activeProfile,playProfile,checkpointProfile,profileMeta,setProfileMeta,p
 // Cosmos Legacy cloud-save client. Does not run until configured by the Android boot path.
 // A server session is held in memory only. Do not persist OAuth codes or session tokens.
 import {playGamesStatus,playGamesSignIn,getPlayGamesServerAuthCode} from './play-games-auth.js';
-export const PERSISTENT_FIELDS=Object.freeze(['name','classId','level','xp','gold','loot','ownedShips','shipId','shipSpecializations','shipBaseStats','droneCount','explorerDrone','explorerRangeLevel','repairRobot','repairRobotLevel','upgrades','formations','droneFormation','boosters','autoTime','quests','pvpBossReceipts','giftCodeReceipts','pvpRespawnReceipts','pendingPvpDeath','pendingPvpTransfer','clanPurchases','maxHp','maxEnergy','attack','defense','speed']);
+export const PERSISTENT_FIELDS=Object.freeze(['name','classId','level','xp','gold','loot','ownedShips','shipId','shipSpecializations','shipBaseStats','droneCount','explorerDrone','explorerRangeLevel','repairRobot','repairRobotLevel','upgrades','formations','droneFormation','boosters','autoTime','quests','pvpBossReceipts','giftCodeReceipts','ownedCosmetics','espectroSkin','pvpRespawnReceipts','pendingPvpDeath','pendingPvpTransfer','clanPurchases','maxHp','maxEnergy','attack','defense','speed']);
 const SAVE_KEY='mundoAbierto.player';
 function progressOf(save){const result={};for(const key of PERSISTENT_FIELDS)if(Object.hasOwn(save,key))result[key]=save[key];return result}
 function localSave(){try{const data=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');return data&&typeof data==='object'&&!Array.isArray(data)?data:null}catch{return null}}
@@ -136,5 +136,6 @@ export function validateProgress(progress){
  if(!progress.quests||typeof progress.quests!=='object'||Array.isArray(progress.quests))throw Error('Misiones de nube inválidas');
  return progress;
 }
+
 
 
