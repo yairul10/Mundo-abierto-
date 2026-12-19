@@ -1,5 +1,5 @@
 import {cloudSafetyCopy,restoreCloudSafetyCopy} from './cloud-safety-copy.js?v=483';
-import {createCloudSave} from './cloud-save-client.js?v=auto1';
+import {createCloudSave} from './cloud-save-client.js?v=lava1';
 import {isNativePlayGames,playGamesStatus} from './play-games-auth.js';
 import {WORKING_SAVE,activeProfile,ensureProfiles,checkpointProfile,playProfile,profileKey,profileMeta,setProfileMeta,switchProfile,bindGuestProfile,guestProfile,newGuestProfile,storedProgress} from './account-storage.js?v=344';
 const CHOICE='cosmosLegacy.accountChoice.v1',FORCE='cosmosLegacy.forceAccountChoice.v2';
@@ -134,4 +134,5 @@ export async function startCloudSync(client){
  await sync();
  return {sync,stop};
 }
+
 

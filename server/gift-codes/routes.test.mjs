@@ -44,3 +44,13 @@ test('limita los intentos por cuenta sin afectar a otra cuenta',async()=>{
  assert.equal((await call('a','/v1/gifts/redeem','POST',{code:'MISSING'})).status,429);
  assert.equal((await call('b','/v1/gifts/redeem','POST',{code:'MISSING'})).status,404);
 });
+
+test('el código del diseño se crea, canjea y recupera con la cuenta',async()=>{
+ const {call}=fixture();
+ assert.equal((await call('other','/v1/gifts/admin','POST',{code:'LAVA1',cosmetics:['espectro-lava']})).status,403);
+ assert.equal((await call('admin','/v1/gifts/admin','POST',{code:'LAVA1',cosmetics:['espectro-lava']})).status,201);
+ const claim=await call('a','/v1/gifts/redeem','POST',{code:'LAVA1'});
+ assert.deepEqual(claim.body.receipt.rewards.cosmetics,['espectro-lava']);
+ assert.deepEqual((await call('a','/v1/gifts/claims')).body.claims[0].rewards.cosmetics,['espectro-lava']);
+ assert.equal((await call('a','/v1/gifts/redeem','POST',{code:'LAVA1'})).body.alreadyClaimed,true);
+});

@@ -16,7 +16,7 @@ import {mountOnlineChat} from './online-chat.js?v=526';
 import {createMovementPrediction} from './pvp-prediction.js?v=324';
 import {mountPvpControlEditor} from './pvp-control-editor.js?v=522';
 import {mountPvpSkills} from './pvp-skills-ui.js?v=488';
-import {cooperativeRoster,pvpRoster as arenaRoster,readOfflinePilot} from './pvp-loadout.js?v=drone1';
+import {cooperativeRoster,pvpRoster as arenaRoster,readOfflinePilot} from './pvp-loadout.js?v=lava1';
 const RANKED_ID=new URLSearchParams(location.search).get('ranked');
 const ARENA_MODE=arenaRequested(),WAR_ID=new URLSearchParams(location.search).get('clanWar');
 const pvpRoster=source=>ARENA_MODE?arenaRoster(source):cooperativeRoster(source);
@@ -136,6 +136,7 @@ export function startSharedSession(bridge){
  input(move,aim,firing,dt,now,speed){if(!this.active)return;if(this.paralyzed)move=[0,0,0];movementPrediction.frame(move,Math.max(0,speed)*dt);if(now-lastSend<50)return;const m={type:'input',boostersPaused:document.hidden||document.body.classList.contains('inventory-open')||document.body.classList.contains('journal-open')||document.body.classList.contains('system-map-open'),seq:++seq,move,aim,firing:this.canFight&&firing};movementPrediction.sent(m.seq);send(m);lastSend=now},
  shots(weapon,shots,position,attack,factor,aimId,autoFarm=false){if(!this.canFight||autoFarm&&(!this.autoFarmProAllowed||this.zone!=='pve'||this.inDuel||!aimId))return;send({type:'volley',weapon,...(autoFarm?{autoFarm:true}:{}),origin:position.toArray(),targetId:aimId||targetId(),shots:shots.map((p,i)=>({kind:weapon==='laser'&&i>=2?'drone':weapon,offset:p.mesh.position.clone().sub(position).toArray(),direction:p.vel.clone().normalize().toArray(),aimPoint:p.pvpAimPoint?.toArray(),speed:p.missileBaseSpeed??p.missileSpeed,delay:p.missileGuideDelay,locked:!!p.target}))})},ability(){if(this.canFight)send({type:'ability'})}};
 }
+
 
 
 

@@ -14,3 +14,10 @@ test('admite tiempo de Auto y Auto Pro sin otras recompensas',()=>{
  assert.deepEqual(gift.rewards.autoTime,{auto:3600,autoPro:900});
  assert.throws(()=>validateGiftDefinition({code:'AUTO1',autoTime:{auto:-1}},1000));
 });
+
+test('permite entregar el diseño de Espectro y rechaza diseños desconocidos',()=>{
+ const g=validateGiftDefinition({code:'LAVA1',cosmetics:['espectro-lava']});
+ assert.deepEqual(g.rewards.cosmetics,['espectro-lava']);
+ assert.throws(()=>validateGiftDefinition({code:'LAVA1',cosmetics:['otra']}));
+ assert.throws(()=>validateGiftDefinition({code:'LAVA1',cosmetics:['espectro-lava','espectro-lava']}));
+});

@@ -1,5 +1,5 @@
 import {normalizeAutoTime,consumeAutoTime} from './auto-time.js?v=1';
-import {mountGiftCodes} from './gift-code-ui.js?v=3';
+import {mountGiftCodes} from './gift-code-ui.js?v=4';
 import {renderShipInfo,bindShipInfo} from './ship-info.js?v=1';
 import {applySupportDesign,supportDesignSelected,supportDroneDamageMultiplier} from './support-drone-design.js?v=2';
 import {applyExplorerDesign} from './explorer-design.js?v=1';
@@ -77,8 +77,8 @@ import {FORMATIONS,normalizeHangar,formationBonus,boosterBonus,laserBoosterBonus
 import {mountHangarUI} from './hangar-ui.js?v=ship-info1';
 import {selectCompanionTask,companionMode} from './companion-priority.js?v=359';
 import {mountCompanionControls} from './companion-controls.js?v=378';
-import {sharedRequested,startSharedSession} from './shared-session.js?v=auto1';
-import {initialPvpPilot,readOfflinePilot} from './pvp-loadout.js?v=drone1';
+import {sharedRequested,startSharedSession} from './shared-session.js?v=lava1';
+import {initialPvpPilot,readOfflinePilot} from './pvp-loadout.js?v=lava1';
 import {createHangarEditor,serializeHangarEditor} from './pvp-hangar.js?v=drone1';
 import {advancedEnemyScale,scaledHealth,segmentDistance,GRAVEYARD,createGraveyard,createScrapCombat,linkScrapPairs,placeScrapPairs,rejoinScrapPair} from './graveyard.js?v=390';
 import {createCatapultRig} from './catapult-rig.js?v=182';
@@ -567,7 +567,7 @@ deferredModelLoad(modelLoader,'./assets/models/espectro.glb?v=327',gltf=>{
  const visual=new THREE.Group();visual.add(pivot);
  attachAssembledEngines(THREE,visual,'espectro');
  mountPlayerModel(visual,'espectroModel');
- applyEspectroSkin(THREE,visual,espectroSkin,()=>console.warn('No se pudo cargar la apariencia de lava.'));
+ applyEspectroSkin(THREE,visual,selectedEspectroSkin(),()=>console.warn('No se pudo cargar la apariencia de lava.'));
 },undefined,err=>{playerMesh.userData.espectroModelFailed=true;syncPlayerShipVisuals();console.warn('Modelo espectro no disponible; se conserva la apariencia original.',err)});
 function loadAuroraFallback(){
  modelLoader.load('./assets/models/aurora_s1.glb?v=105',gltf=>{
@@ -2270,6 +2270,26 @@ function changeShip(id){
  player.shipId=id;syncShield(player,{pvp:PVP_MODE&&!pvpHangar});loadAssembledVisual(id);classAbilityCd=0;classAbilityTime=0;syncShipStats();syncPlayerShipVisuals();save();hud();renderShips();hangarRefresh();
  lootToast('🚀 Nave '+SHIP_TYPES[id].name+' equipada');
 }
+// Cosmetic ownership and selection travel with the pilot's existing save.
+function hasEspectroLava(){return Array.isArray(player.ownedCosmetics)&&player.ownedCosmetics.includes('espectro-lava')}
+function selectedEspectroSkin(){return hasEspectroLava()&&player.espectroSkin==='lava'?'lava':'original'}
+function renderEspectroDesigns(){
+ const home=$('hangarHomeView');if(!home)return;
+ let panel=$('espectroDesigns');if(!player.ownedShips?.espectro){panel?.remove();return}
+ if(!panel){panel=document.createElement('section');panel.id='espectroDesigns';panel.className='admin-designs';home.appendChild(panel)}
+ const selected=selectedEspectroSkin(),unlocked=hasEspectroLava(),stamp=selected+':'+unlocked;if(panel.dataset.stamp===stamp)return;panel.dataset.stamp=stamp;
+ panel.innerHTML='<h3>Espectro · Diseño</h3><p class="muted">Cambia la apariencia de la Espectro.</p><div class="commerce-tabs" role="group" aria-label="Diseño de Espectro"><button type="button" data-espectro-skin="original">Original</button><button type="button" data-espectro-skin="lava" '+(unlocked?'':'disabled')+'>Lava</button></div>'+(unlocked?'':'<p class="muted">Lava se desbloquea con un código de regalo.</p>');
+ panel.querySelectorAll('[data-espectro-skin]').forEach(button=>{
+  button.setAttribute('aria-pressed',String(button.dataset.espectroSkin===selected));
+  button.onclick=()=>{
+   if(!docked||!player.ownedShips?.espectro||button.dataset.espectroSkin==='lava'&&!hasEspectroLava())return;
+   const previous=player.espectroSkin;player.espectroSkin=button.dataset.espectroSkin==='lava'?'lava':'original';
+   if(!save()){player.espectroSkin=previous;lootToast('No se pudo guardar el diseño.');return}
+   applyEspectroSkin(THREE,playerMesh.userData.espectroModel,selectedEspectroSkin(),()=>lootToast('No se pudo cargar el diseño Lava.'));
+   window.dispatchEvent(new Event('cosmos:progress-saved'));renderEspectroDesigns();
+  };
+ });
+}
 // La preferencia visual se conserva entre mapas, sin conceder permisos de administrador.
 const OBSIDIAN_SKIN_PREF_KEY='cosmos-obsidian-admin-skin';
 let adminObsidianSkin=allowedObsidianSkin((()=>{try{return localStorage.getItem(OBSIDIAN_SKIN_PREF_KEY)}catch{return null}})(),true);
@@ -3686,7 +3706,7 @@ if(PVP_MODE){
  }
 
  function cloneClean(source){const saved=[];source.traverse(o=>{saved.push([o,o.userData]);o.userData={}});let copy;try{copy=source.clone(true)}finally{for(const [o,data]of saved)o.userData=data}return copy}
- function syncRemoteVisual(r){const id=r.shipId;if(ASSEMBLED_SHIPS[id])loadAssembledVisual(id);const key=ASSEMBLED_SHIPS[id]?id+'Model':id==='agilbasica'?'agilbasicaModel':id==='titan'?'titanModel':id==='espectro'?'espectroModel':playerMesh.userData.xWingModel?'xWingModel':'auroraModel';const source=playerMesh.userData[key]||proceduralShip;if(source===r.source)return;r.source=source;r.mesh.clear();const copy=cloneClean(source);if(id==='obsidian')resetObsidianClone(copy);if(id==='espectro')resetEspectroSkin(copy);copy.visible=true;r.mesh.add(copy);}
+ function syncRemoteVisual(r){const id=r.shipId;if(ASSEMBLED_SHIPS[id])loadAssembledVisual(id);const key=ASSEMBLED_SHIPS[id]?id+'Model':id==='agilbasica'?'agilbasicaModel':id==='titan'?'titanModel':id==='espectro'?'espectroModel':playerMesh.userData.xWingModel?'xWingModel':'auroraModel';const source=playerMesh.userData[key]||proceduralShip;if(source===r.source){if(id==='espectro'&&r.appliedEspectroSkin!==r.espectroSkin){r.appliedEspectroSkin=r.espectroSkin;applyEspectroSkin(THREE,r.mesh,r.espectroSkin)}return}r.source=source;r.mesh.clear();const copy=cloneClean(source);if(id==='obsidian')resetObsidianClone(copy);if(id==='espectro')resetEspectroSkin(copy);copy.visible=true;r.mesh.add(copy);r.appliedEspectroSkin=null;if(id==='espectro'){r.appliedEspectroSkin=r.espectroSkin;applyEspectroSkin(THREE,r.mesh,r.espectroSkin)}}
 
  let returnPortal=null,returnModelReady=false;
  function mountReturnPortal(){
@@ -3745,7 +3765,7 @@ if(PVP_MODE){
    }
    if(r.drones.children.length!==other.profile.droneCount||r.droneStamp!==supportDrones[0]?.mesh.children.length){r.drones.clear();for(let i=0;i<other.profile.droneCount;i++){const d=cloneClean(supportDrones[i].mesh);applySupportDesign(THREE,d,'original');d.visible=true;d.position.set((i%2?1:-1)*78,14,125);r.drones.add(d)}r.droneStamp=supportDrones[0]?.mesh.children.length}
    const remoteDesign=other.profile.supportDroneSkin==='pearl'?'pearl':'original';if(r.supportSkin!==remoteDesign||r.supportSkinCount!==r.drones.children.length){for(const d of r.drones.children)applySupportDesign(THREE,d,remoteDesign);r.supportSkin=remoteDesign;r.supportSkinCount=r.drones.children.length}
-   r.team=other.team;r.label.classList.toggle('ally',!!state.match&&other.team===me.team);r.label.classList.toggle('pvp-enemy',!!state.match&&other.team!==me.team);r.inHangar=other.hangar;r.hasPet=other.profile.explorerDrone;r.formation=other.profile.droneFormation;r.hp=other.hp;r.maxHp=other.profile.maxHp;r.shield=Number(other.shield)||0;r.maxShield=other.profile.maxShield||0;r.shipId=other.profile.shipId;r.pilotName=other.name;r.pilotLevel=other.profile.level;r.goal.set(...other.pos);if(r.mesh.position.distanceTo(r.goal)>600)r.mesh.position.copy(r.goal);r.mesh.visible=other.hp>0;if(other.aim){r.mesh.rotation.order='YXZ';r.mesh.rotation.set(other.aim[1],other.aim[0],0)}
+   r.team=other.team;r.label.classList.toggle('ally',!!state.match&&other.team===me.team);r.label.classList.toggle('pvp-enemy',!!state.match&&other.team!==me.team);r.inHangar=other.hangar;r.hasPet=other.profile.explorerDrone;r.formation=other.profile.droneFormation;r.hp=other.hp;r.maxHp=other.profile.maxHp;r.shield=Number(other.shield)||0;r.maxShield=other.profile.maxShield||0;r.shipId=other.profile.shipId;r.espectroSkin=other.profile.espectroSkin==='lava'?'lava':'original';r.pilotName=other.name;r.pilotLevel=other.profile.level;r.goal.set(...other.pos);if(r.mesh.position.distanceTo(r.goal)>600)r.mesh.position.copy(r.goal);r.mesh.visible=other.hp>0;if(other.aim){r.mesh.rotation.order='YXZ';r.mesh.rotation.set(other.aim[1],other.aim[0],0)}
 
    if(wasHit&&other.id===me.lastDamagedBy)registerExplorerThreat(r);
    rankedName(r.label.querySelector('span'),other.name+' #'+other.id.slice(-6),other.pvpRank,{clanTag:pvpSession?.clanTag(other.id)});r.label.querySelector('small').textContent=SHIP_TYPES[other.profile.shipId].name+(r.maxShield?' · Escudo '+Math.ceil(r.shield)+'/'+r.maxShield:'')+(other.hangar?' · En hangar':other.protected?' · Protegido':ARENA_MODE?(other.team===me.team?' · Tu equipo':' · Rival PvP'):' · Cooperativo')+Object.entries(other.skillUntil||{}).filter(([,until])=>until>state.serverTime).map(([id])=>' · '+(state.rules.skills?.[id]?.name||'')).join('');r.label.querySelector('i').style.width=(100*(other.hp+r.shield)/(r.maxHp+r.maxShield))+'%';syncRemoteVisual(r);

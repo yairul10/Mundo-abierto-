@@ -15,9 +15,15 @@ export function applyGiftReceipt(source,receipt){
  const reward=receipt.rewards;
  if(!record(reward)||!amount(reward.credits,1000000000))throw Error('invalid_gift');
  const materials=checkedAmounts(reward.materials,MATERIALS,1000000),boosters=checkedAmounts(reward.boosters,BOOSTERS,86400);
+ const cosmetics=reward.cosmetics??[];if(!Array.isArray(cosmetics)||cosmetics.some(x=>x!=='espectro-lava')||new Set(cosmetics).size!==cosmetics.length)throw Error('invalid_gift');
  const copy=JSON.parse(JSON.stringify(source)),seen=copy.giftCodeReceipts??[];
  if(!Array.isArray(seen))throw Error('invalid_gift_history');
- if(seen.includes(receipt.id))return {pilot:copy,applied:false};
+ if(seen.includes(receipt.id)){
+  const existing=Array.isArray(copy.ownedCosmetics)?copy.ownedCosmetics:[];
+  const missing=cosmetics.filter(id=>!existing.includes(id));
+  if(!missing.length)return {pilot:copy,applied:false};
+  copy.ownedCosmetics=[...new Set([...existing,...missing])];return {pilot:copy,applied:true};
+ }
  if(!amount(copy.gold??0,Number.MAX_SAFE_INTEGER-reward.credits))throw Error('invalid_balance');
  copy.gold=(copy.gold??0)+reward.credits;copy.loot=copy.loot||{};copy.boosters=copy.boosters||{};
  for(const [key,value] of Object.entries(materials)){
@@ -31,6 +37,8 @@ export function applyGiftReceipt(source,receipt){
  }
  // Auto Pro is accounted by the server ledger, not by a reusable device balance.
  copy.autoTime=addAutoTime(copy.autoTime,{auto:reward.autoTime?.auto??0});
+ if(cosmetics.length){const existing=Array.isArray(copy.ownedCosmetics)?copy.ownedCosmetics:[];copy.ownedCosmetics=[...new Set([...existing,...cosmetics])];}
  copy.giftCodeReceipts=[...seen,receipt.id];
  return {pilot:copy,applied:true};
 }
+
