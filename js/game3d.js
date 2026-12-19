@@ -38,6 +38,7 @@ import {createTestProgressReset} from './test-progress-reset.js?v=363';
 import {laserLevel,laserSpeed,laserUpgradeCost,buyLaserUpgrade} from './laser-upgrade.js?v=358';
 import {fleetMultipliers,savedPveMultipliers,FLEET_BALANCE_VERSION} from './fleet-balance.js?v=450';
 import {OBSIDIAN_SKINS,allowedObsidianSkin,applyObsidianSkin,resetObsidianClone} from './obsidian-skins.js?v=514';
+import {applyEspectroSkin,resetEspectroSkin} from './espectro-skins.mjs?v=1';
 import {startAssemblyPreview} from './assembly-3d-preview.js?v=514';
 import {PVP_MISSIONS,missionPrize} from './pvp-missions.js?v=singlekill1';
 import {setCombatArtwork,presentCombatButton,shipCombatArtwork} from './combat-buttons.js?v=389';
@@ -538,7 +539,7 @@ deferredModelLoad(modelLoader,'./assets/models/titan.glb?v=327',gltf=>{
  mountPlayerModel(visual,'titanModel');
 },undefined,err=>{playerMesh.userData.titanModelFailed=true;syncPlayerShipVisuals();console.warn('Modelo titan no disponible; se conserva la apariencia original.',err)});
 deferredModelLoad(modelLoader,'./assets/models/espectro.glb?v=327',gltf=>{
- const source=gltf.scene;
+ const source=gltf.scene;source.name='espectro-skin-body';
  const maxAnisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
  source.traverse(o=>{
   if(!o.isMesh)return;o.castShadow=false;o.receiveShadow=false;
@@ -566,6 +567,7 @@ deferredModelLoad(modelLoader,'./assets/models/espectro.glb?v=327',gltf=>{
  const visual=new THREE.Group();visual.add(pivot);
  attachAssembledEngines(THREE,visual,'espectro');
  mountPlayerModel(visual,'espectroModel');
+ applyEspectroSkin(THREE,visual,espectroSkin,()=>console.warn('No se pudo cargar la apariencia de lava.'));
 },undefined,err=>{playerMesh.userData.espectroModelFailed=true;syncPlayerShipVisuals();console.warn('Modelo espectro no disponible; se conserva la apariencia original.',err)});
 function loadAuroraFallback(){
  modelLoader.load('./assets/models/aurora_s1.glb?v=105',gltf=>{
@@ -2752,7 +2754,7 @@ function hangarRefresh(){
  $('repairBtn').textContent=missing?'Reparar casco · '+cost+' créditos':'Casco en perfecto estado';
  $('repairBtn').disabled=!missing||player.gold<cost;
  $('hangarMessage').textContent=missing&&player.gold<cost?'Necesitas '+cost+' créditos para reparar.':'';
- renderDrones();renderUpgrades();renderShips();if(hangarUI)hangarUI.render();renderAdminDesigns();
+ renderDrones();renderUpgrades();renderShips();if(hangarUI)hangarUI.render();renderAdminDesigns();renderEspectroDesigns();
 }
 function resetDockControls(){
  floatingJoystick.reset();
@@ -3684,7 +3686,7 @@ if(PVP_MODE){
  }
 
  function cloneClean(source){const saved=[];source.traverse(o=>{saved.push([o,o.userData]);o.userData={}});let copy;try{copy=source.clone(true)}finally{for(const [o,data]of saved)o.userData=data}return copy}
- function syncRemoteVisual(r){const id=r.shipId;if(ASSEMBLED_SHIPS[id])loadAssembledVisual(id);const key=ASSEMBLED_SHIPS[id]?id+'Model':id==='agilbasica'?'agilbasicaModel':id==='titan'?'titanModel':id==='espectro'?'espectroModel':playerMesh.userData.xWingModel?'xWingModel':'auroraModel';const source=playerMesh.userData[key]||proceduralShip;if(source===r.source)return;r.source=source;r.mesh.clear();const copy=cloneClean(source);if(id==='obsidian')resetObsidianClone(copy);copy.visible=true;r.mesh.add(copy);}
+ function syncRemoteVisual(r){const id=r.shipId;if(ASSEMBLED_SHIPS[id])loadAssembledVisual(id);const key=ASSEMBLED_SHIPS[id]?id+'Model':id==='agilbasica'?'agilbasicaModel':id==='titan'?'titanModel':id==='espectro'?'espectroModel':playerMesh.userData.xWingModel?'xWingModel':'auroraModel';const source=playerMesh.userData[key]||proceduralShip;if(source===r.source)return;r.source=source;r.mesh.clear();const copy=cloneClean(source);if(id==='obsidian')resetObsidianClone(copy);if(id==='espectro')resetEspectroSkin(copy);copy.visible=true;r.mesh.add(copy);}
 
  let returnPortal=null,returnModelReady=false;
  function mountReturnPortal(){
@@ -3825,6 +3827,7 @@ window.cosmosModelsReady=new Promise(resolve=>{
  };
  setTimeout(poll,120);
 });
+
 
 
 
