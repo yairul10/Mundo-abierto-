@@ -1,4 +1,5 @@
 import {giftRoute} from '../gift-codes/routes.mjs';
+import {createDeletionRequest} from '../privacy/deletion-request.mjs';
 // Cosmos Legacy Google Play Games identity endpoint.
 // Deploy as a separate Cloudflare Worker with D1 DB, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and SESSION_SIGNING_KEY bindings.
 // Do not deploy over the existing guest backup Worker without routing review.
@@ -32,10 +33,17 @@ export default {
   if(request.method==='OPTIONS'&&origins.has(origin))return new Response(null,{status:204,headers:{'access-control-allow-origin':origin,'access-control-allow-methods':'GET,PUT,POST,OPTIONS','access-control-allow-headers':'Content-Type,Authorization','vary':'Origin'}});
   if(origin&&!origins.has(origin))return reply({error:'origin_not_allowed'},403);
   const pathname=new URL(request.url).pathname;
-  if(!['/v1/play-games/session','/v1/play-games/save','/v1/play-games/me','/v1/gifts/admin','/v1/gifts/claims','/v1/gifts/redeem'].includes(pathname))return reply({error:'not_found'},404,origin);
+  if(!['/v1/play-games/session','/v1/play-games/save','/v1/play-games/me','/v1/privacy/deletion-request','/v1/gifts/admin','/v1/gifts/claims','/v1/gifts/redeem'].includes(pathname))return reply({error:'not_found'},404,origin);
   if(!env.DB||!env.GOOGLE_CLIENT_ID||!env.GOOGLE_CLIENT_SECRET||!env.SESSION_SIGNING_KEY)return reply({error:'not_configured'},503,origin);
   const bodyLimit=pathname==='/v1/play-games/save'&&request.method==='PUT'?MAX_SAVE_BYTES:65536;
   if(Number(request.headers.get('content-length')||0)>bodyLimit)return reply({error:'too_large'},413,origin);
+  if(pathname==='/v1/privacy/deletion-request'){
+   if(request.method!=='POST')return reply({error:'method_not_allowed'},405,origin);
+   const playerId=await sessionPlayer(request,env);
+   if(!playerId)return reply({error:'unauthorized'},401,origin);
+   try{return reply(await createDeletionRequest(env.DB,playerId),200,origin)}
+   catch{return reply({error:'request_unavailable'},503,origin)}
+  }
   if(pathname.startsWith('/v1/gifts/')){
    const playerId=await sessionPlayer(request,env);
    if(!playerId)return reply({error:'unauthorized'},401,origin);

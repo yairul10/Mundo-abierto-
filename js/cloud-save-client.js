@@ -125,7 +125,8 @@ export function createCloudSave({apiUrl,serverClientId,onConflict,onIdentity,man
  }
  function finishClanPayment(result){guard();if(!commerce||result.currentRevision!==result.revision)throw Error('El clan se creó, pero la partida cambió en otro dispositivo. Reinicia y carga la nube antes de continuar.');revision=result.revision;lastSent='';active=true;pending=null;confirmed(localSave());commerce=false;}
  function releaseClanPayment(){commerce=false}
- return {connect,sync,resolveConflict,prepareClanPayment,finishClanPayment,releaseClanPayment,get identity(){return identity},get session(){return active?{...identity,expiresAt}:null},get connected(){return Boolean(token)},get active(){return active}};
+ async function requestDataDeletion(){guard();if(!active||!token)throw Error('Conecta primero tu cuenta de Google Play y su respaldo.');return request('/v1/privacy/deletion-request',{method:'POST',body:'{}'});}
+ return {connect,sync,resolveConflict,prepareClanPayment,finishClanPayment,releaseClanPayment,requestDataDeletion,get identity(){return identity},get session(){return active?{...identity,expiresAt}:null},get connected(){return Boolean(token)},get active(){return active}};
 }
 export function validateProgress(progress){
  if(!progress||typeof progress!=='object'||Array.isArray(progress))throw Error('Copia nube inválida');

@@ -1,5 +1,5 @@
 import {cloudSafetyCopy,restoreCloudSafetyCopy} from './cloud-safety-copy.js?v=483';
-import {createCloudSave} from './cloud-save-client.js?v=lava1';
+import {createCloudSave} from './cloud-save-client.js?v=privacy1';
 import {isNativePlayGames,playGamesStatus} from './play-games-auth.js';
 import {WORKING_SAVE,activeProfile,ensureProfiles,checkpointProfile,playProfile,profileKey,profileMeta,setProfileMeta,switchProfile,bindGuestProfile,guestProfile,newGuestProfile,storedProgress} from './account-storage.js?v=344';
 const CHOICE='cosmosLegacy.accountChoice.v1',FORCE='cosmosLegacy.forceAccountChoice.v2';
@@ -42,7 +42,7 @@ export async function startAccount({mode=window.MUNDO_PLAY_MODE?.mode}={}){
  const client=isNativePlayGames()?createCloudSave({apiUrl:API,serverClientId:CLIENT,manageProfiles:true,onIdentity,onConflict:()=>window.dispatchEvent(new Event('cosmos:cloud-paused'))}):null;
  window.cosmosAccountSession=()=>client?.session||null;
  window.cosmosClanPayment=client?{prepare:options=>client.prepareClanPayment(options),finish:result=>client.finishClanPayment(result),release:()=>client.releaseClanPayment()}:null;
- const complete=value=>{booting=false;finishLoading();mountAccountSettings();return value};
+ const complete=value=>{booting=false;finishLoading();mountAccountSettings(value);return value};
  const connect=async interactive=>{
   if(!client)throw Error('Google Play está disponible en la aplicación Android. Puedes jugar PvE como invitado.');
   if(navigator.onLine===false)throw Error('Sin Internet. El progreso se conserva en este dispositivo.');
@@ -75,13 +75,25 @@ export async function startAccount({mode=window.MUNDO_PLAY_MODE?.mode}={}){
   };
  });
 }
-function mountAccountSettings(){
+function mountAccountSettings(client){
  const panel=document.getElementById('characterPanel'),anchor=document.getElementById('saveBtn');if(!panel||!anchor||document.getElementById('accountSettingsBtn'))return;
  const owner=activeProfile(localStorage),meta=profileMeta(localStorage,owner),status=document.createElement('p');status.id='cloudSaveStatus';status.setAttribute('role','status');status.textContent=window.COSMOS_CLOUD_STATUS||(owner.startsWith('play:')?'Cuenta: '+meta.displayName+' · respaldo pendiente':'Invitado · guardado solo en este dispositivo');panel.insertBefore(status,anchor);
  const button=document.createElement('button');button.id='accountSettingsBtn';button.type='button';button.textContent='Cuenta y guardado en la nube';button.onclick=async()=>{
-  const current=activeProfile(localStorage),label=profileMeta(localStorage,current).displayName||'Invitado',safety=cloudSafetyCopy(localStorage,current);const choice=await ask({title:'Cuenta y guardado',text:'Partida activa: '+label+'\n'+status.textContent+'\nPara cambiar el perfil de Google, elígelo en los ajustes de Play Juegos y vuelve a abrir el juego.',options:[['change','Elegir cuenta o vincular a Google'],['export','Descargar respaldo local'],...(safety?[['recover','Recuperar copia anterior a restaurar la nube']]:[]),...(localStorage.getItem('cosmosLegacy.unassignedProgress.v2')?[['legacy','Descargar respaldo anterior a la separación']]:[]),['guest','Abrir invitado guardado'],['new','Empezar un invitado nuevo'],['cancel','Cerrar']]});
+  const current=activeProfile(localStorage),label=profileMeta(localStorage,current).displayName||'Invitado',safety=cloudSafetyCopy(localStorage,current);const choice=await ask({title:'Cuenta y guardado',text:'Partida activa: '+label+'\n'+status.textContent+'\nPara cambiar el perfil de Google, elígelo en los ajustes de Play Juegos y vuelve a abrir el juego.',options:[['change','Elegir cuenta o vincular a Google'],['export','Descargar respaldo local'],...(client?[['privacy','Solicitar eliminación de datos']]:[]),...(safety?[['recover','Recuperar copia anterior a restaurar la nube']]:[]),...(localStorage.getItem('cosmosLegacy.unassignedProgress.v2')?[['legacy','Descargar respaldo anterior a la separación']]:[]),['guest','Abrir invitado guardado'],['new','Empezar un invitado nuevo'],['cancel','Cerrar']]});
   try{
    if(choice==='change')reloadAccountChoice();
+   if(choice==='privacy'){
+    const confirmed=await ask({title:'Solicitar eliminación de datos',text:'Se registrará una solicitud para la cuenta conectada. No se eliminará nada automáticamente. Después tendrás que enviar un correo a soporte con la referencia que aparecerá.',options:[['request','Continuar'],['cancel','Volver']]});
+    if(confirmed==='request'){
+     const result=await client.requestDataDeletion();
+     const dialog=document.createElement('dialog');dialog.className='account-dialog';
+     const title=document.createElement('h2'),text=document.createElement('p'),reference=document.createElement('input'),mail=document.createElement('a'),close=document.createElement('button');
+     title.textContent='Solicitud registrada';text.textContent='Envía esta referencia a soporte para que podamos atender tu solicitud. El correo no se envía automáticamente.';
+     reference.readOnly=true;reference.value=result.reference;reference.setAttribute('aria-label','Referencia de la solicitud');
+     mail.href='mailto:Yairulpk@gmail.com?subject='+encodeURIComponent('Cosmos Legacy - Solicitud de eliminación')+'&body='+encodeURIComponent('Referencia de solicitud: '+result.reference);mail.textContent='Abrir correo a soporte';
+     close.type='button';close.textContent='Cerrar';close.onclick=()=>{dialog.close();dialog.remove()};dialog.append(title,text,reference,mail,close);document.body.append(dialog);dialog.showModal();
+    }
+   }
    if(choice==='recover'){
     const choice=await ask({title:'Recuperar copia local de seguridad',text:'Cuenta activa: '+label+'\nPartida actual: '+summary(storedProgress(localStorage,current))+'\nCopia anterior: '+summary(safety.progress)+'\nFecha: '+safety.createdAt+(safety.unassigned?'\nEste respaldo antiguo no identifica la cuenta. Confirma solo si ese progreso pertenece a la cuenta activa.':'')+'\nSe respaldará la partida actual antes de recuperar la copia. La nube no se modifica hasta sincronizar.',options:[['recover',safety.unassigned?'Es de esta cuenta · recuperar copia':'Recuperar esta copia'],['cancel','Volver']]});
     if(choice==='recover'){window.dispatchEvent(new Event('mundo:save-before-switch'));if(activeProfile(localStorage)!==current)throw Error('Cambió la cuenta. Reinicia antes de recuperar.');window.COSMOS_PROFILE_SWITCHING=true;window.dispatchEvent(new Event('cosmos:account-changing'));try{restoreCloudSafetyCopy(localStorage,current,{allowUnassigned:safety.unassigned,expectedRaw:safety.raw});location.reload()}catch(error){window.COSMOS_PROFILE_SWITCHING=false;alert(error.message+' Reinicia para reanudar el respaldo.')}}
