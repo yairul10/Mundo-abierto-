@@ -19,3 +19,9 @@ Este cambio registra una solicitud usando la sesión del juego. No ejecuta ningu
 - Mantener la solicitud web para quien no pueda acceder a la app y establecer un procedimiento de verificación alternativo.
 - Actualizar política, seguridad de datos de Play y acceso dentro del juego según el comportamiento comprobado; no prometer plazos o alcance que aún no se hayan validado.
 - Verificar que las llamadas posteriores al cierre, sesiones antiguas, otras cuentas y otras salas queden cubiertas antes de completar una solicitud real.
+
+## Ensayo del paso de clan
+
+`0002-clan-removal.sql` y `clan-removal.mjs` son un prototipo aislado: retiran una membresía, promueven a la persona elegible y borran el clan si el líder era su último miembro. La operación SQL es atómica y vuelve a comprobar el rol antes de actuar. El reintento tras una salida ya realizada no retira a nadie más. Si se borra un clan vacío, sus tablas dependientes con borrado en cascada también se borran, incluidos mensajes históricos; esto debe revisarse antes de cualquier uso real.
+
+Las pruebas locales usan SQLite en memoria con datos ficticios. No son una prueba en Cloudflare D1 ni autorizan ejecutar migraciones en la base real. El paso no verifica la identidad, no borra el resto de datos del solicitante ni invalida sesiones. La revisión de Cloudflare detectó múltiples objetos de salas con datos almacenados; falta inventariar y tratar sus referencias y demostrar que el procedimiento alcanza todos los almacenes aplicables.
