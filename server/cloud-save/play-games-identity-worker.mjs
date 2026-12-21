@@ -1,5 +1,6 @@
 import {giftRoute} from '../gift-codes/routes.mjs';
 import {createDeletionRequest} from '../privacy/deletion-request.mjs';
+import {accountAvailable} from '../privacy/account-availability.mjs';
 // Cosmos Legacy Google Play Games identity endpoint.
 // Deploy as a separate Cloudflare Worker with D1 DB, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and SESSION_SIGNING_KEY bindings.
 // Do not deploy over the existing guest backup Worker without routing review.
@@ -27,6 +28,11 @@ async function hmac(secret,value){const key=await crypto.subtle.importKey('raw',
 async function createSession(secret,playerId){const payload=b64(encoder.encode(JSON.stringify({sub:playerId,exp:Math.floor(Date.now()/1000)+86400})));return payload+'.'+b64(await hmac(secret,payload))}
 async function sessionPlayer(request,env){const token=(request.headers.get('authorization')||'').replace(/^Bearer /,'');const parts=token.split('.');if(parts.length!==2||parts[0].length>2048)return null;try{const signature=await hmac(env.SESSION_SIGNING_KEY,parts[0]);const actual=unb64(parts[1]);if(actual.length!==signature.length||!(await crypto.subtle.verify('HMAC',await crypto.subtle.importKey('raw',encoder.encode(env.SESSION_SIGNING_KEY),{name:'HMAC',hash:'SHA-256'},false,['verify']),actual,encoder.encode(parts[0]))))return null;const data=JSON.parse(new TextDecoder().decode(unb64(parts[0])));if(!data.sub||!Number.isSafeInteger(data.exp)||data.exp<=Date.now()/1000)return null;return data.sub}catch{return null}}
 const reply=(data,status=200,origin='')=>new Response(JSON.stringify(data),{status,headers:{...headers,...(origins.has(origin)?{'access-control-allow-origin':origin,'vary':'Origin'}:{})}});
+async function activeSession(request,env){
+ const playerId=await sessionPlayer(request,env);if(!playerId)return {error:'unauthorized',status:401};
+ try{return await accountAvailable(env.DB,playerId)?{playerId}:{error:'unauthorized',status:401}}
+ catch{return {error:'service_unavailable',status:503}}
+}
 export default {
  async fetch(request,env){
   const origin=request.headers.get('origin')||'';
@@ -39,14 +45,12 @@ export default {
   if(Number(request.headers.get('content-length')||0)>bodyLimit)return reply({error:'too_large'},413,origin);
   if(pathname==='/v1/privacy/deletion-request'){
    if(request.method!=='POST')return reply({error:'method_not_allowed'},405,origin);
-   const playerId=await sessionPlayer(request,env);
-   if(!playerId)return reply({error:'unauthorized'},401,origin);
+   const auth=await activeSession(request,env);if(auth.error)return reply({error:auth.error},auth.status,origin);const {playerId}=auth;
    try{return reply(await createDeletionRequest(env.DB,playerId),200,origin)}
    catch{return reply({error:'request_unavailable'},503,origin)}
   }
   if(pathname.startsWith('/v1/gifts/')){
-   const playerId=await sessionPlayer(request,env);
-   if(!playerId)return reply({error:'unauthorized'},401,origin);
+   const auth=await activeSession(request,env);if(auth.error)return reply({error:auth.error},auth.status,origin);const {playerId}=auth;
    if(request.method==='POST'){
     let raw;try{raw=await readSaveBody(request)}catch{return reply({error:'too_large'},413,origin)}
     if(new TextEncoder().encode(raw).length>8192)return reply({error:'too_large'},413,origin);
@@ -57,13 +61,12 @@ export default {
   }
   if(pathname==='/v1/play-games/me'){
    if(request.method!=='GET')return reply({error:'method_not_allowed'},405,origin);
-   const playerId=await sessionPlayer(request,env);
-   return playerId?reply({authenticated:true,playerId},200,origin):reply({error:'unauthorized'},401,origin);
+   const auth=await activeSession(request,env);if(auth.error)return reply({error:auth.error},auth.status,origin);
+   return reply({authenticated:true,playerId:auth.playerId},200,origin);
   }
   if(pathname==='/v1/play-games/save'){
    if(!['GET','PUT'].includes(request.method))return reply({error:'method_not_allowed'},405,origin);
-   const playerId=await sessionPlayer(request,env);
-   if(!playerId)return reply({error:'unauthorized'},401,origin);
+   const auth=await activeSession(request,env);if(auth.error)return reply({error:auth.error},auth.status,origin);const {playerId}=auth;
    try{
     if(request.method==='GET'){
      const saved=await env.DB.prepare('SELECT payload,revision,updated_at FROM player_saves WHERE player_id=?').bind(playerId).first();
@@ -80,7 +83,12 @@ export default {
     const existing=Array.isArray(stored.giftCodeReceipts)?stored.giftCodeReceipts:[];
     const incoming=Array.isArray(input.progress.giftCodeReceipts)?new Set(input.progress.giftCodeReceipts):new Set();
     if(existing.some(id=>!incoming.has(id)))return reply({error:'gift_history_conflict'},409,origin);
-    const result=await env.DB.prepare('INSERT INTO player_saves(player_id,save_version,revision,payload,updated_at) VALUES(?,1,1,?,CURRENT_TIMESTAMP) ON CONFLICT(player_id) DO UPDATE SET revision=revision+1,payload=excluded.payload,updated_at=CURRENT_TIMESTAMP WHERE revision=?').bind(playerId,payload,input.revision).run();
+    // Check the hold again in the write itself: support may pause the account
+    // after the request was authenticated but before the save is committed.
+    const result=await env.DB.prepare(`INSERT INTO player_saves(player_id,save_version,revision,payload,updated_at)
+     SELECT ?,1,1,?,CURRENT_TIMESTAMP WHERE EXISTS(SELECT 1 FROM players WHERE id=? AND NOT EXISTS(SELECT 1 FROM privacy_account_holds WHERE player_id=players.id))
+     ON CONFLICT(player_id) DO UPDATE SET revision=revision+1,payload=excluded.payload,updated_at=CURRENT_TIMESTAMP
+     WHERE revision=? AND NOT EXISTS(SELECT 1 FROM privacy_account_holds WHERE player_id=excluded.player_id)`).bind(playerId,payload,playerId,input.revision).run();
     if(result.meta?.changes!==1)return reply({error:'revision_conflict'},409,origin);
     return reply({stored:true,revision:input.revision+1},200,origin);
    }catch(error){return error.status===413?reply({error:'too_large'},413,origin):reply({error:'save_failed'},503,origin)}
@@ -109,6 +117,7 @@ export default {
     playerId=linked?.player_id;
    }
    if(!playerId)return reply({error:'identity_unavailable'},503,origin);
+   if(!await accountAvailable(env.DB,playerId))return reply({error:'account_unavailable'},403,origin);
    await env.DB.prepare('UPDATE players SET display_name=? WHERE id=?').bind(String(profile.displayName||'').slice(0,100),playerId).run();
    // A short-lived signed session authorizes save access; never trust client-supplied player IDs.
    const grants=(await env.DB.prepare('SELECT ship_id FROM account_ship_grants WHERE player_id=?').bind(playerId).all()).results.map(r=>r.ship_id);

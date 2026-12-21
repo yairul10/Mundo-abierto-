@@ -11,8 +11,8 @@ async function fixture(){
  let saved=null,reads=0,writes=0;
  const env={GOOGLE_CLIENT_ID:'fixture',GOOGLE_CLIENT_SECRET:'fixture',SESSION_SIGNING_KEY:secret,DB:{
   prepare(sql){return {bind(...params){return {
-   async first(){reads++;return saved?(sql.includes('SELECT payload')?{...saved}:{revision:saved.revision}):null},
-   async run(){writes++;const [,data,expected]=params;if(saved&&saved.revision!==expected)return {meta:{changes:0}};
+   async first(){if(sql.includes('SELECT id FROM players'))return {id:'fixture-pilot'};reads++;return saved?(sql.includes('SELECT payload')?{...saved}:{revision:saved.revision}):null},
+   async run(){writes++;const [,data,,expected]=params;if(saved&&saved.revision!==expected)return {meta:{changes:0}};
     saved={payload:data,revision:(saved?.revision||0)+1,updated_at:'fixture'};return {meta:{changes:1}}
    }
   }}}}

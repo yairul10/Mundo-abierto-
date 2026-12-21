@@ -10,7 +10,7 @@ async function tokenFor(id){
  const signed=await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(payload));return payload+'.'+Buffer.from(signed).toString('base64url');
 }
 function fixture(){
- const sql=new DatabaseSync(':memory:');sql.exec(readFileSync(new URL('../server/privacy/0001-deletion-requests.sql',import.meta.url),'utf8'));
+ const sql=new DatabaseSync(':memory:');sql.exec('CREATE TABLE players(id TEXT PRIMARY KEY)');sql.exec(readFileSync(new URL('../server/privacy/0001-deletion-requests.sql',import.meta.url),'utf8'));sql.exec(readFileSync(new URL('../server/privacy/0003-account-holds.sql',import.meta.url),'utf8'));sql.prepare('INSERT INTO players VALUES(?)').run(player);
  const DB={prepare(q){return {bind(...args){return {async run(){return sql.prepare(q).run(...args)},async first(){return sql.prepare(q).get(...args)||null}}}}}};
  return {sql,env:{DB,GOOGLE_CLIENT_ID:'test',GOOGLE_CLIENT_SECRET:'test',SESSION_SIGNING_KEY:secret}};
 }
@@ -27,4 +27,28 @@ test('un error de almacenamiento no informa éxito',async()=>{
  const {env}=fixture();env.DB={prepare(){throw Error('unavailable')}};
  const response=await worker.fetch(new Request('https://test.invalid/v1/privacy/deletion-request',{method:'POST',headers:{authorization:'Bearer '+await tokenFor(player)}}),env);
  assert.equal(response.status,503);
+});
+test('una cuenta en pausa o eliminada no puede reutilizar una sesión anterior',async()=>{
+ const {sql,env}=fixture(),other='00000000-0000-4000-8000-000000000002';sql.prepare('INSERT INTO players VALUES(?)').run(other);
+ const one=await tokenFor(player),two=await tokenFor(other);
+ const call=(token,path,method='GET')=>worker.fetch(new Request('https://test.invalid'+path,{method,headers:{authorization:'Bearer '+token}}),env);
+ assert.equal((await call(one,'/v1/play-games/me')).status,200);
+ sql.prepare('INSERT INTO privacy_account_holds VALUES(?,?)').run(player,1);
+ assert.equal((await call(one,'/v1/play-games/me')).status,401);
+ assert.equal((await call(one,'/v1/play-games/save','PUT')).status,401);
+ assert.equal((await call(one,'/v1/privacy/deletion-request','POST')).status,401);
+ assert.equal((await call(two,'/v1/play-games/me')).status,200);
+ sql.prepare('DELETE FROM players WHERE id=?').run(player);sql.prepare('DELETE FROM privacy_account_holds WHERE player_id=?').run(player);
+ assert.equal((await call(one,'/v1/play-games/me')).status,401);
+ assert.equal((await call(two,'/v1/play-games/me')).status,200);
+});
+test('un guardado iniciado antes de la pausa no se escribe después de ella',async()=>{
+ const {sql,env}=fixture();sql.exec('CREATE TABLE player_saves(player_id TEXT PRIMARY KEY REFERENCES players(id),save_version INTEGER,revision INTEGER,payload TEXT,updated_at TEXT)');
+ let injected=false;
+ env.DB={prepare(q){return {bind(...args){return {
+  async first(){const result=sql.prepare(q).get(...args)||null;if(q.startsWith('SELECT payload,revision')&&!injected){sql.prepare('INSERT INTO privacy_account_holds VALUES(?,?)').run(player,1);injected=true}return result},
+  async run(){const result=sql.prepare(q).run(...args);return {meta:{changes:Number(result.changes)}}}
+ }}}}};
+ const res=await worker.fetch(new Request('https://test.invalid/v1/play-games/save',{method:'PUT',headers:{authorization:'Bearer '+await tokenFor(player),'content-type':'application/json'},body:JSON.stringify({revision:0,progress:{level:1}})}),env);
+ assert.equal(res.status,409);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM player_saves').get().n,0);
 });
