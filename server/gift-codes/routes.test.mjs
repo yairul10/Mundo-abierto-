@@ -28,6 +28,8 @@ test('código vencido no se puede canjear',async()=>{
 test('Worker exige sesión firmada en los endpoints de regalos',async()=>{
  const {default:worker}=await import('../cloud-save/play-games-identity-worker.mjs');
  const {db}=fixture(),secret='fixture-session-secret';
+ db.exec("CREATE TABLE players(id TEXT PRIMARY KEY); INSERT INTO players VALUES('user')");
+ db.exec(readFileSync(new URL('../privacy/0003-account-holds.sql',import.meta.url),'utf8'));
  const env={GOOGLE_CLIENT_ID:'test',GOOGLE_CLIENT_SECRET:'test',SESSION_SIGNING_KEY:secret,CHAT_ADMIN_IDS:'admin',DB:{prepare(sql){return {bind(...args){return {async first(){return db.prepare(sql).get(...args)||null},async all(){return {results:db.prepare(sql).all(...args)}},async run(){return {meta:{changes:Number(db.prepare(sql).run(...args).changes)}}}}},async all(){return {results:db.prepare(sql).all()}}}}}};
  const base='https://example.invalid/v1/gifts/admin';
  assert.equal((await worker.fetch(new Request(base),env)).status,401);
