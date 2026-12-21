@@ -19,12 +19,15 @@ import {DurableObject} from 'cloudflare:workers';
 import {WORLD,zoneOf,duelFor,finishDuel,changeFormation,equip,importRoster,reset,safe,advance,invite,reply,attack,useAbility,protectedAt,updateProtection,openHangar,applyHangarLoadout,setSkills,usePvpSkill} from './world-rules.mjs';
 import {COOP_CORRIDOR,constrainCorridor} from './zones.mjs';
 import {coopStopReached} from '../../js/coop-auto-policy.js';
+import {revokeHeldRoomSessions} from '../privacy/room-session-revocation.mjs';
 const json=(x,status=200)=>Response.json(x,{status});
 const pForProtection=(s,id)=>s.players.find(p=>p.id===id);
 const secret=()=>crypto.randomUUID().replaceAll('-','')+crypto.randomUUID().replaceAll('-','');
 export class SharedWorld extends DurableObject {
  constructor(ctx,env){super(ctx,env);this.env=env;this.memory=null;this.autoProSessions=new Map();this.lastCheckpoint=0;this.lastBroadcast=0;this.simulation=null;ctx.blockConcurrencyWhile(async()=>{initResults(ctx);initClanMissionOutbox(ctx);ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS shared_world (id INTEGER PRIMARY KEY CHECK(id=1),data TEXT NOT NULL)');ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS boss_rewards (id TEXT PRIMARY KEY, player_id TEXT NOT NULL, amount INTEGER NOT NULL, damage REAL NOT NULL, total_damage REAL NOT NULL, boss_id TEXT NOT NULL, claimed INTEGER NOT NULL DEFAULT 0, materials TEXT NOT NULL DEFAULT '{}')");if(!ctx.storage.sql.exec('PRAGMA table_info(boss_rewards)').toArray().some(c=>c.name==='materials'))ctx.storage.sql.exec("ALTER TABLE boss_rewards ADD COLUMN materials TEXT NOT NULL DEFAULT '{}'");if(!ctx.storage.sql.exec('PRAGMA table_info(boss_rewards)').toArray().some(c=>c.name==='xp'))ctx.storage.sql.exec("ALTER TABLE boss_rewards ADD COLUMN xp INTEGER NOT NULL DEFAULT 0");if(!ctx.storage.sql.exec('PRAGMA table_info(boss_rewards)').toArray().some(c=>c.name==='enemy_kind'))ctx.storage.sql.exec("ALTER TABLE boss_rewards ADD COLUMN enemy_kind TEXT NOT NULL DEFAULT ''");ctx.storage.sql.exec('CREATE INDEX IF NOT EXISTS boss_rewards_pending ON boss_rewards(player_id,claimed)')})}
  globalChat(p,message){return globalChatRequest(this.ctx,this.env,p,message)}
+ // Internal RPC only. Call after placing the account on hold and discovering this room.
+ async revokeHeldAccount(accountId){return revokeHeldRoomSessions({db:this.env.CLANS_DB,accountId,world:this.worldLoad(),sockets:this.ctx.getWebSockets(),disconnect:ws=>this.worldDisconnect(ws),save:(world,force)=>this.worldSave(world,force)})}
  // SQLite is authoritative at checkpoints; live combat stays in memory in both realms.
  worldLoad(){
   if(this.memory)return this.memory;
@@ -208,6 +211,7 @@ export class SharedWorld extends DurableObject {
   this.startSimulation(s);this.advanceRoom(s,now);s.players=s.players.filter(p=>s.room||s.pvpMatch||p.connected||p.death||now-p.lastSeen<30000);this.worldSave(s,!s.players.some(p=>p.connected));if(!s.players.some(p=>p.connected))this.stopSimulation();this.worldBroadcast(s);missionPending||=this.ctx.storage.sql.exec('SELECT 1 FROM clan_mission_outbox LIMIT 1').toArray().length>0;if(missionPending||s.pvpMatch?.clanWar&&s.pvpMatch.status==='waiting'||(s.pvpMatch?s.pvpMatch.status!=='finished'&&s.players.some(p=>p.connected||now-p.lastSeen<20000):s.players.some(p=>p.connected)||!s.room&&s.players.length))await this.ctx.storage.setAlarm(now+3000);
  }
 }
+
 
 
 

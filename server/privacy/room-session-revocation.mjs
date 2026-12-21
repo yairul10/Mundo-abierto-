@@ -1,0 +1,24 @@
+// Internal maintenance primitive: call only after a verified hold has been set.
+// This does not remove room data or establish that every room has been visited.
+export async function revokeHeldRoomSessions({db,accountId,world,sockets,disconnect,save}){
+ if(!/^[a-f0-9-]{36}$/i.test(accountId||'')||!db||!world||!Array.isArray(world.players)||!Array.isArray(sockets)||typeof disconnect!=='function'||typeof save!=='function')throw Error('invalid_revocation_input');
+ const held=await db.prepare('SELECT player_id FROM privacy_account_holds WHERE player_id=?').bind(accountId).first();
+ if(!held)return {held:false,ticketsInvalidated:0,socketsClosed:0};
+ const targets=world.players.filter(p=>p.accountId===accountId&&p.testGuest!==true);
+ const ids=new Set(targets.map(p=>p.id));
+ let ticketsInvalidated=0,socketsClosed=0;
+ for(const p of targets)if(p.token){p.token=null;ticketsInvalidated++}
+ // Invalidate tickets and checkpoint before any asynchronous disconnect work.
+ if(ticketsInvalidated)save(world,true);
+ const matching=[];
+ for(const ws of sockets){
+  let id;try{id=ws.deserializeAttachment()?.id}catch{continue}
+  if(!ids.has(id))continue;
+  try{ws.close(1008,'account_unavailable')}catch{}
+  matching.push(ws);
+ }
+ let failures=0;
+ for(const ws of matching){try{await disconnect(ws);socketsClosed++}catch{failures++}}
+ if(failures)throw Error('room_disconnect_incomplete');
+ return {held:true,ticketsInvalidated,socketsClosed};
+}

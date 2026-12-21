@@ -33,3 +33,9 @@ Las pruebas locales usan SQLite en memoria con datos ficticios. No son una prueb
 **Limitación:** esto no desconecta automáticamente WebSockets abiertos ni garantiza detener trabajos en curso en otros servicios. La pausa no se debe usar como garantía de eliminación completa hasta coordinar y probar esas rutas, además de la posible recreación de cuentas y de guardados locales.
 
 `room-inventory.mjs` es un inventario de solo lectura probado con adaptadores ficticios. Busca coincidencias exactas de los identificadores en columnas y JSON conocidos, enumera tablas indirectas y desconocidas, e informa errores de paginación o datos ilegibles. No lee textos de mensajes como resultado, no modifica datos, no implementa aún un adaptador Cloudflare y no garantiza cobertura de otros formatos, valores históricos, sistemas externos ni tablas no clasificadas. Un escaneo exitoso no prueba eliminación completa.
+
+## Ensayo de cierre de sesiones en una sala
+
+`revokeHeldAccount` es un RPC interno experimental de `SharedWorld`: comprueba la pausa en `CLANS_DB`, invalida los tickets que encuentra y cierra las conexiones asociadas a esa cuenta. El código auxiliar tiene pruebas aisladas con salas y cuentas ficticias. No hay aún un operador ni un adaptador que descubra todas las salas y llame al RPC, y no se ha probado el objeto real en Cloudflare. La prueba debe confirmar que `CLANS_DB` y la base de identidad son la misma base y que la migración de pausas está aplicada en el entorno aislado.
+
+El cierre de una sala no es una barrera completa: una entrada o un mensaje iniciado antes de la pausa puede continuar en paralelo, el inventario puede omitir salas y hay tareas pendientes en otros objetos. Falta coordinar el cierre con las admisiones y trabajos en curso, repetir la comprobación de ausencia, y tratar datos y conexiones de otros servicios. No usar este RPC para solicitudes reales ni interpretar su éxito como eliminación completa.

@@ -4,10 +4,10 @@ const direct={
  boss_rewards:['player_id'],chat_messages:['author'],chat_reports:['reporter'],
  chat_blocks:['owner','target'],chat_sanctions:['target'],chat_audit:['actor','target'],
  global_chat_sessions:['id'],pvp_results:['winner','victim'],pvp_ranking:['player_id'],
- legacy_account_links:['legacy_id','account_player_id'],arena_points:['account_id'],
+ legacy_account_links:['legacy_id','account_player_id'],arena_points:['account_id'],war_presence:['account_id'],
  arena_receipts:['account_id'],coop_members:['account_id']
 };
-const jsonTables={shared_world:'data',matchmaking_state:'data',clan_mission_outbox:'event'};
+const jsonTables={shared_world:'data',matchmaking_state:'data',clan_mission_outbox:'event',clan_wars:'data'};
 // These tables can contain content linked indirectly to another table. Their
 // presence is flagged even when no direct account identifier can be searched.
 const related=new Set(['chat_originals','chat_translations']);

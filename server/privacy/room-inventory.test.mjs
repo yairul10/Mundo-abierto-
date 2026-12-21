@@ -29,3 +29,9 @@ test('informa datos JSON ilegibles en lugar de presentarlos como limpios',async(
  const report=await inventoryRooms({namespaces:['rooms'],accountId:account,pilotId:pilot,listObjects:async()=>({objects:[{id:obj}],cursor:null}),queryObject:async(_,id,sql,args)=>db.prepare(sql).all(...args).map(x=>({...x}))});
  assert.equal(report.scanSucceeded,false);assert.ok(report.errors.some(x=>x.stage==='invalid_json'));
 });
+test('localiza presencia y referencias de guerra sin mostrar datos de otros jugadores',async()=>{
+ const db=new DatabaseSync(':memory:');db.exec('CREATE TABLE clan_wars(data TEXT);CREATE TABLE war_presence(account_id TEXT)');
+ db.prepare('INSERT INTO clan_wars VALUES(?)').run(JSON.stringify({teams:[{roster:[account,'otro-jugador']}]}));db.prepare('INSERT INTO war_presence VALUES(?)').run(account);
+ const report=await inventoryRooms({namespaces:['wars'],accountId:account,pilotId:pilot,listObjects:async()=>({objects:[{id:obj}],cursor:null}),queryObject:async(_,id,sql,args)=>db.prepare(sql).all(...args).map(x=>({...x}))});
+ assert.deepEqual(report.locations.map(x=>x.table).sort(),['clan_wars','war_presence']);assert.doesNotMatch(JSON.stringify(report),/otro-jugador/);
+});
