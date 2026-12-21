@@ -10,14 +10,13 @@ export async function revokeHeldRoomSessions({db,accountId,world,sockets,disconn
  for(const p of targets)if(p.token){p.token=null;ticketsInvalidated++}
  // Invalidate tickets and checkpoint before any asynchronous disconnect work.
  if(ticketsInvalidated)save(world,true);
- const matching=[];
+ const matching=[];let failures=0;
  for(const ws of sockets){
   let id;try{id=ws.deserializeAttachment()?.id}catch{continue}
   if(!ids.has(id))continue;
-  try{ws.close(1008,'account_unavailable')}catch{}
+  try{ws.close(1008,'account_unavailable')}catch{failures++}
   matching.push(ws);
  }
- let failures=0;
  for(const ws of matching){try{await disconnect(ws);socketsClosed++}catch{failures++}}
  if(failures)throw Error('room_disconnect_incomplete');
  return {held:true,ticketsInvalidated,socketsClosed};

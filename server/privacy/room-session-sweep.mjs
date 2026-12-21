@@ -1,0 +1,32 @@
+import {inventoryRooms} from './room-inventory.mjs';
+
+// Experimental coordinator. Inventory is a checkpoint, not a list of active
+// connections: visit every listed room, even one without stored data or a
+// matching persisted snapshot. Adapters must only address SharedWorld objects.
+export async function sweepHeldRoomSessions({db,accountId,pilotId,namespaces,listObjects,queryObject,revokeRoom}){
+ if(!db||typeof revokeRoom!=='function')throw Error('invalid_sweep_input');
+ const held=await db.prepare('SELECT player_id FROM privacy_account_holds WHERE player_id=?').bind(accountId).first();
+ if(!held)throw Error('account_not_held');
+ const objects=[],seen=new Set();
+ const inventory=await inventoryRooms({accountId,pilotId,namespaces,queryObject,listObjects:async(namespace,cursor)=>{
+  const page=await listObjects(namespace,cursor);
+  if(Array.isArray(page?.objects))for(const obj of page.objects){
+   if(!/^[a-f0-9]{64}$/i.test(obj?.id||''))continue;
+   const key=namespace+'\0'+obj.id;if(!seen.has(key)){seen.add(key);objects.push({namespace,objectId:obj.id})}
+  }
+  return page;
+ }});
+ const report={inventory,roomsAttempted:0,socketsClosed:0,ticketsInvalidated:0,errors:[],needsReview:true};
+ for(const {namespace,objectId} of objects){
+  report.roomsAttempted++;
+  try{
+   const result=await revokeRoom(namespace,objectId,accountId);
+   if(result?.held!==true||!Number.isSafeInteger(result.socketsClosed)||result.socketsClosed<0||!Number.isSafeInteger(result.ticketsInvalidated)||result.ticketsInvalidated<0)throw Error('invalid_result');
+   report.socketsClosed+=result.socketsClosed;report.ticketsInvalidated+=result.ticketsInvalidated;
+  }catch{report.errors.push({namespace,objectId,stage:'revoke'})}
+ }
+ // Even a successful pass cannot exclude rooms created during enumeration,
+ // in-flight operations, unlisted namespaces, or incomplete storage coverage.
+ report.passSucceeded=inventory.scanSucceeded&&report.errors.length===0;
+ return report;
+}

@@ -27,3 +27,7 @@ test('un fallo al desconectar informa error y no impide cerrar otras conexiones 
  let calls=0;f.disconnect=async()=>{calls++;if(calls===1)throw Error('fixture')};
  await assert.rejects(revokeHeldRoomSessions(f),/room_disconnect_incomplete/);assert.equal(f.sockets[0].closed,true);assert.equal(second.closed,true);assert.equal(calls,2);assert.equal(f.sockets[1].closed,false);
 });
+test('un error al cerrar la conexión no se informa como éxito',async()=>{
+ const f=fixture();f.sockets[0].close=()=>{throw Error('fixture')};
+ await assert.rejects(revokeHeldRoomSessions(f),/room_disconnect_incomplete/);assert.equal(f.world.players[1].connected,true);
+});
