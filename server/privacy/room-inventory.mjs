@@ -14,10 +14,11 @@ const related=new Set(['chat_originals','chat_translations']);
 const neutral=new Set(['chat_translation_budget','pvp_rooms','coop_rooms','sqlite_sequence','_cf_KV']);
 const objectPattern=/^[a-f0-9]{64}$/i;
 const identityPattern=/^[a-f0-9-]{36}$/i,pilotPattern=/^[a-f0-9]{24}$/i;
-export async function inventoryRooms({namespaces,accountId,pilotId,listObjects,queryObject}){
+export async function inventoryRooms({namespaces,accountId,pilotId,listObjects,queryObject,knownObjects=[]}){
  if(!Array.isArray(namespaces)||!namespaces.length||new Set(namespaces).size!==namespaces.length||
-    !identityPattern.test(accountId||'')||!pilotPattern.test(pilotId||'')||typeof listObjects!=='function'||typeof queryObject!=='function')throw Error('invalid_inventory_input');
+    !identityPattern.test(accountId||'')||!pilotPattern.test(pilotId||'')||typeof listObjects!=='function'||typeof queryObject!=='function'||!Array.isArray(knownObjects)||knownObjects.some(o=>!namespaces.includes(o?.namespace)||!objectPattern.test(o?.objectId||'')))throw Error('invalid_inventory_input');
  const report={locations:[],unclassified:[],related:[],errors:[],objectsChecked:0};
+ const listed=new Set();
  for(const namespace of namespaces){
   let cursor=null;const seenCursors=new Set(),seenObjects=new Set();
   for(;;){
@@ -25,7 +26,7 @@ export async function inventoryRooms({namespaces,accountId,pilotId,listObjects,q
    if(!page||!Array.isArray(page.objects)){report.errors.push({namespace,stage:'invalid_page'});break}
    for(const obj of page.objects){
     const objectId=obj.id;if(!objectPattern.test(objectId||'')){report.errors.push({namespace,stage:'invalid_object'});continue}
-    if(seenObjects.has(objectId)){report.errors.push({namespace,stage:'duplicate_object'});continue}seenObjects.add(objectId);
+    if(seenObjects.has(objectId)){report.errors.push({namespace,stage:'duplicate_object'});continue}seenObjects.add(objectId);listed.add(namespace+'\0'+objectId);
     if(obj.hasStoredData===false)continue;
     try{
      const schema=await queryObject(namespace,objectId,"SELECT name FROM sqlite_master WHERE type='table'",[]);
@@ -56,7 +57,16 @@ export async function inventoryRooms({namespaces,accountId,pilotId,listObjects,q
    seenCursors.add(next);cursor=next;
   }
  }
- report.scanSucceeded=report.errors.length===0;
+ // An API page may omit known objects. Still inspect them directly, but never
+ // report the enumeration as successful when this discrepancy is observed.
+ const missing=[...new Map(knownObjects.filter(o=>!listed.has(o.namespace+'\0'+o.objectId)).map(o=>[o.namespace+'\0'+o.objectId,o])).values()];
+ if(missing.length){
+  for(const o of missing)report.errors.push({...o,stage:'known_object_not_listed'});
+  const fallback=await inventoryRooms({namespaces:[...new Set(missing.map(o=>o.namespace))],accountId,pilotId,queryObject,
+   listObjects:async namespace=>({objects:missing.filter(o=>o.namespace===namespace).map(o=>({id:o.objectId})),cursor:null})});
+  for(const key of ['locations','unclassified','related','errors'])report[key].push(...fallback[key]);report.objectsChecked+=fallback.objectsChecked;
+ }
+ report.scanSucceeded=report.errors.length===0;report.coverageVerified=false;
  // Unknown tables and indirect references mean a successful scan is not proof
  // that every piece of personal data has been located.
  return report;

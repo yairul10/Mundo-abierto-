@@ -3,12 +3,12 @@ import {inventoryRooms} from './room-inventory.mjs';
 // Experimental coordinator. Inventory is a checkpoint, not a list of active
 // connections: visit every listed room, even one without stored data or a
 // matching persisted snapshot. Adapters must only address SharedWorld objects.
-export async function sweepHeldRoomSessions({db,accountId,pilotId,namespaces,listObjects,queryObject,revokeRoom}){
+export async function sweepHeldRoomSessions({db,accountId,pilotId,namespaces,listObjects,queryObject,revokeRoom,knownObjects=[]}){
  if(!db||typeof revokeRoom!=='function')throw Error('invalid_sweep_input');
  const held=await db.prepare('SELECT player_id FROM privacy_account_holds WHERE player_id=?').bind(accountId).first();
  if(!held)throw Error('account_not_held');
  const objects=[],seen=new Set();
- const inventory=await inventoryRooms({accountId,pilotId,namespaces,queryObject,listObjects:async(namespace,cursor)=>{
+ const inventory=await inventoryRooms({accountId,pilotId,namespaces,knownObjects,queryObject,listObjects:async(namespace,cursor)=>{
   const page=await listObjects(namespace,cursor);
   if(Array.isArray(page?.objects))for(const obj of page.objects){
    if(!/^[a-f0-9]{64}$/i.test(obj?.id||''))continue;
@@ -16,6 +16,7 @@ export async function sweepHeldRoomSessions({db,accountId,pilotId,namespaces,lis
   }
   return page;
  }});
+ for(const {namespace,objectId} of knownObjects){const key=namespace+'\0'+objectId;if(!seen.has(key)){seen.add(key);objects.push({namespace,objectId})}}
  const report={inventory,roomsAttempted:0,socketsClosed:0,ticketsInvalidated:0,errors:[],needsReview:true};
  for(const {namespace,objectId} of objects){
   report.roomsAttempted++;

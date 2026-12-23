@@ -46,3 +46,7 @@ test('el adaptador dirige el cierre de cada objeto enumerado hacia su RPC intern
  f.revokeRoom=createRoomRevoker({rooms:{idFromString(id){return id},get(id){return {revokeHeldAccount(account){return original('rooms',id,account)}}}}});
  const r=await sweepHeldRoomSessions(f);assert.equal(r.roomsAttempted,3);assert.equal(r.socketsClosed,3);assert.equal(r.passSucceeded,true);assert.deepEqual(f.calls,ids);
 });
+test('intenta cerrar una sala conocida aunque la API no la enumere',async()=>{
+ const f=fixture();f.knownObjects=[{namespace:'rooms',objectId:ids[2]}];f.listObjects=async()=>({objects:[{id:ids[0]}],cursor:null});
+ const r=await sweepHeldRoomSessions(f);assert.equal(r.passSucceeded,false);assert.equal(r.roomsAttempted,2);assert.equal(f.rooms[2].sockets[0].closed,true);assert.ok(r.inventory.errors.some(e=>e.stage==='known_object_not_listed'));
+});

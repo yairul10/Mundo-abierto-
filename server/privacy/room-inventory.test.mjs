@@ -35,3 +35,8 @@ test('localiza presencia y referencias de guerra sin mostrar datos de otros juga
  const report=await inventoryRooms({namespaces:['wars'],accountId:account,pilotId:pilot,listObjects:async()=>({objects:[{id:obj}],cursor:null}),queryObject:async(_,id,sql,args)=>db.prepare(sql).all(...args).map(x=>({...x}))});
  assert.deepEqual(report.locations.map(x=>x.table).sort(),['clan_wars','war_presence']);assert.doesNotMatch(JSON.stringify(report),/otro-jugador/);
 });
+test('consulta salas conocidas omitidas por la lista y marca el recorrido incompleto',async()=>{
+ const db=new DatabaseSync(':memory:');db.exec('CREATE TABLE boss_rewards(player_id TEXT)');db.prepare('INSERT INTO boss_rewards VALUES(?)').run(pilot);
+ const report=await inventoryRooms({namespaces:['rooms'],accountId:account,pilotId:pilot,knownObjects:[{namespace:'rooms',objectId:obj}],listObjects:async()=>({objects:[],cursor:null}),queryObject:async(_,id,sql,args)=>db.prepare(sql).all(...args).map(x=>({...x}))});
+ assert.equal(report.scanSucceeded,false);assert.equal(report.coverageVerified,false);assert.equal(report.locations[0].objectId,obj);assert.equal(report.errors[0].stage,'known_object_not_listed');
+});
