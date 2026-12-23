@@ -20,6 +20,7 @@ import {WORLD,zoneOf,duelFor,finishDuel,changeFormation,equip,importRoster,reset
 import {COOP_CORRIDOR,constrainCorridor} from './zones.mjs';
 import {coopStopReached} from '../../js/coop-auto-policy.js';
 import {revokeHeldRoomSessions} from '../privacy/room-session-revocation.mjs';
+import {roomAdmissionStatus} from '../privacy/room-admission.mjs';
 const json=(x,status=200)=>Response.json(x,{status});
 const pForProtection=(s,id)=>s.players.find(p=>p.id===id);
 const secret=()=>crypto.randomUUID().replaceAll('-','')+crypto.randomUUID().replaceAll('-','');
@@ -125,10 +126,12 @@ export class SharedWorld extends DurableObject {
  async enter(body){
   if(body.testGuest===true&&(body.realm!=='test'||!testServerEnabled(this.env)||this.env.TEST_GUEST_ACCESS!=='true'))return {error:'google_required'};
   if(typeof body.accountId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.accountId))return {error:'google_required'};
+  const before=await roomAdmissionStatus(this.env.CLANS_DB,body.accountId,body.testGuest===true);if(!before.allowed)return {error:before.error};
   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('google-play:'+body.accountId)),id=Array.from(new Uint8Array(bytes)).map(v=>v.toString(16).padStart(2,'0')).join('').slice(0,24);
   if(!body.testGuest)await migrateGuestRewards(this.ctx,body.guestKey,id);
   body={...body,rankStats:this.env.LOBBIES?(await this.env.LOBBIES.getByName('ranked-directory-'+(body.realm==='test'?'test':'normal')).rankedRanks([body.accountId]))[body.accountId]:null};
   let autoSeconds=0;if(!body.testGuest&&this.env.CLANS_DB)try{autoSeconds=await autoProBalance(this.env.CLANS_DB,body.accountId)}catch{}
+  const after=await roomAdmissionStatus(this.env.CLANS_DB,body.accountId,body.testGuest===true);if(!after.allowed)return {error:after.error};
   const now=Date.now(),s=this.worldLoad();if(body.pvpRoom||s.pvpMatch)return enterPvp(this,s,body,id,now);if(body.coopRoom){if(s.room&&s.room.code!==body.coopRoom.code)return {error:'invalid_room_code'};s.room||={...body.coopRoom,status:'active'};if(s.room.status!=='active')return {error:'room_finished'};}s.realm=body.realm==='test'?'test':'normal';this.advanceRoom(s,now);
   // Las reservas sin conexión caducan; nunca se persisten claves de invitado.
   s.players=s.players.filter(p=>s.room||s.pvpMatch||p.connected||p.death||now-p.lastSeen<30000);
@@ -147,6 +150,9 @@ export class SharedWorld extends DurableObject {
   if(p?.accountId&&!compatiblePvpClient(p,this.env))return json({error:'update_required'},426);
   if(protocols[0]!=='mundo-world-v1'||!p?.accountId)return json({error:'invalid_ticket'},403);
   if(p.testGuest&&(p.realm!=='test'||this.env.TEST_GUEST_ACCESS!=='true'||!testServerEnabled(this.env)))return json({error:'google_required'},403);
+  const access=await roomAdmissionStatus(this.env.CLANS_DB,p.accountId,p.testGuest===true);if(!access.allowed)return json({error:access.error},access.status);
+  // The ticket may have been revoked while the database check was pending.
+  if(!this.worldLoad().players.includes(p)||p.token!==protocols[1]||!p.token||Date.now()-p.lastSeen>=30000)return json({error:'invalid_ticket'},403);
   if(p.connected)return json({error:'already_connected'},409);
   const [client,server]=Object.values(new WebSocketPair());this.ctx.acceptWebSocket(server);server.serializeAttachment({world:true,id:p.id,snapshotDelta:p.snapshotDelta,windowStart:now,count:0});
   p.connected=true;p.lastSeen=p.lastInput=now;this.worldSave(s,true);this.startSimulation(s);this.worldBroadcast(s);await this.ctx.storage.setAlarm(now+3000);
