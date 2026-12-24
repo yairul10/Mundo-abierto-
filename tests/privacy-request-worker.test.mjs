@@ -48,6 +48,18 @@ test('un inicio de sesión nuevo tampoco reactiva una cuenta pausada',async()=>{
  const previous=globalThis.fetch;globalThis.fetch=async url=>String(url).includes('oauth2.googleapis.com')?Response.json({access_token:'fixture'}):Response.json({playerId:'fixture-subject',displayName:'Test'});
  try{const response=await worker.fetch(new Request('https://test.invalid/v1/play-games/session',{method:'POST',body:JSON.stringify({code:'test-code-fixture'})}),env);assert.equal(response.status,403);assert.equal((await response.json()).error,'account_unavailable');assert.equal(sql.prepare('SELECT COUNT(*) n FROM players').get().n,1)}finally{globalThis.fetch=previous}
 });
+test('una pausa durante el inicio de sesión impide actualizar el perfil',async()=>{
+ const {sql,env}=fixture();sql.exec('CREATE TABLE player_identities(provider TEXT,provider_subject TEXT,player_id TEXT);CREATE TABLE account_ship_grants(player_id TEXT,ship_id TEXT)');sql.prepare('INSERT INTO player_identities VALUES(?,?,?)').run('google_play_games','fixture-subject',player);sql.prepare('UPDATE players SET display_name=? WHERE id=?').run('original',player);
+ const base=env.DB;let injected=false;env.DB={prepare(q){const p=base.prepare(q);return {bind(...args){const s=p.bind(...args);if(q.startsWith('UPDATE players SET display_name='))return {async first(){if(!injected){sql.prepare('INSERT INTO privacy_account_holds VALUES(?,?)').run(player,1);injected=true}return s.first()}};return s}}}};
+ const previous=globalThis.fetch;globalThis.fetch=async url=>String(url).includes('oauth2.googleapis.com')?Response.json({access_token:'fixture'}):Response.json({playerId:'fixture-subject',displayName:'Nombre nuevo'});
+ try{const response=await worker.fetch(new Request('https://test.invalid/v1/play-games/session',{method:'POST',body:JSON.stringify({code:'test-code-fixture'})}),env);assert.equal(response.status,403);assert.equal(sql.prepare('SELECT display_name FROM players WHERE id=?').get(player).display_name,'original')}finally{globalThis.fetch=previous}
+});
+test('una cuenta activa puede iniciar sesión y actualizar su perfil',async()=>{
+ const {sql,env}=fixture();sql.exec('CREATE TABLE player_identities(provider TEXT,provider_subject TEXT,player_id TEXT);CREATE TABLE account_ship_grants(player_id TEXT,ship_id TEXT)');sql.prepare('INSERT INTO player_identities VALUES(?,?,?)').run('google_play_games','fixture-subject',player);
+ env.DB={prepare(q){return {bind(...args){return {async first(){return sql.prepare(q).get(...args)||null},async all(){return {results:sql.prepare(q).all(...args)}},async run(){return sql.prepare(q).run(...args)}}}}}};
+ const previous=globalThis.fetch;globalThis.fetch=async url=>String(url).includes('oauth2.googleapis.com')?Response.json({access_token:'fixture'}):Response.json({playerId:'fixture-subject',displayName:'Nombre activo'});
+ try{const response=await worker.fetch(new Request('https://test.invalid/v1/play-games/session',{method:'POST',body:JSON.stringify({code:'test-code-fixture'})}),env);assert.equal(response.status,200);assert.equal(sql.prepare('SELECT display_name FROM players WHERE id=?').get(player).display_name,'Nombre activo');assert.equal((await response.json()).playerId,player)}finally{globalThis.fetch=previous}
+});
 test('un guardado iniciado antes de la pausa no se escribe después de ella',async()=>{
  const {sql,env}=fixture();sql.exec('CREATE TABLE player_saves(player_id TEXT PRIMARY KEY REFERENCES players(id),save_version INTEGER,revision INTEGER,payload TEXT,updated_at TEXT)');
  let injected=false;

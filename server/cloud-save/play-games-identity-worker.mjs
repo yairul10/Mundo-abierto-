@@ -118,7 +118,11 @@ export default {
    }
    if(!playerId)return reply({error:'identity_unavailable'},503,origin);
    if(!await accountAvailable(env.DB,playerId))return reply({error:'account_unavailable'},403,origin);
-   await env.DB.prepare('UPDATE players SET display_name=? WHERE id=?').bind(String(profile.displayName||'').slice(0,100),playerId).run();
+   // Recheck the hold within the write: the account may have been paused after
+   // the preceding lookup and before this profile update was submitted.
+   const updated=await env.DB.prepare(`UPDATE players SET display_name=? WHERE id=? AND NOT EXISTS
+    (SELECT 1 FROM privacy_account_holds WHERE player_id=players.id) RETURNING id`).bind(String(profile.displayName||'').slice(0,100),playerId).first();
+   if(!updated)return reply({error:'account_unavailable'},403,origin);
    // A short-lived signed session authorizes save access; never trust client-supplied player IDs.
    const grants=(await env.DB.prepare('SELECT ship_id FROM account_ship_grants WHERE player_id=?').bind(playerId).all()).results.map(r=>r.ship_id);
    return reply({authenticated:true,grants,displayName:String(profile.displayName||'').slice(0,100),playerId,sessionToken:await createSession(env.SESSION_SIGNING_KEY,playerId),expiresIn:86400},200,origin);
