@@ -5,6 +5,7 @@
   "backgroundColor": "#020611",
   "android": {
     "allowMixedContent": false,
-    "webContentsDebuggingEnabled": true
+    "webContentsDebuggingEnabled": false
   }
 }
+

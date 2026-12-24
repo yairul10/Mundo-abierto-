@@ -25,6 +25,8 @@
 - Completar y probar una operación de eliminación integral con cuentas ficticias, incluidos errores, reintentos y acciones concurrentes.
 - Revisar que el registro de salas no degrade la conexión y definir su retención y limpieza.
 - Probar la solicitud desde Android y desde la web, y documentar un mecanismo viable de verificación de identidad.
+- Revisar y publicar `delete-account.html` y la política actualizada solo cuando soporte pueda gestionar las solicitudes; comprobar los enlaces públicos y configurar la dirección de eliminación en Google Play Console. El correo recibido, por sí solo, no demuestra titularidad y el procedimiento integral sigue pendiente.
+- Generar una compilación Android con la depuración del WebView desactivada y comprobar en un dispositivo real el inicio de sesión, el juego y la solicitud de eliminación. El cambio de configuración no constituye una prueba de la compilación.
 
 ## Hallazgos adicionales
 
