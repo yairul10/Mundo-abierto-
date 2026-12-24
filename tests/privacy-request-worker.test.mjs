@@ -60,6 +60,12 @@ test('una cuenta activa puede iniciar sesión y actualizar su perfil',async()=>{
  const previous=globalThis.fetch;globalThis.fetch=async url=>String(url).includes('oauth2.googleapis.com')?Response.json({access_token:'fixture'}):Response.json({playerId:'fixture-subject',displayName:'Nombre activo'});
  try{const response=await worker.fetch(new Request('https://test.invalid/v1/play-games/session',{method:'POST',body:JSON.stringify({code:'test-code-fixture'})}),env);assert.equal(response.status,200);assert.equal(sql.prepare('SELECT display_name FROM players WHERE id=?').get(player).display_name,'Nombre activo');assert.equal((await response.json()).playerId,player)}finally{globalThis.fetch=previous}
 });
+test('documenta que un acceso posterior sin identidad crea otra cuenta',async()=>{
+ const {sql,env}=fixture();sql.exec('CREATE TABLE player_identities(provider TEXT,provider_subject TEXT,player_id TEXT,PRIMARY KEY(provider,provider_subject));CREATE TABLE account_ship_grants(player_id TEXT,ship_id TEXT)');sql.prepare('INSERT INTO player_identities VALUES(?,?,?)').run('google_play_games','subject-sin-vinculo',player);sql.prepare('DELETE FROM player_identities WHERE player_id=?').run(player);sql.prepare('DELETE FROM players WHERE id=?').run(player);
+ env.DB={prepare(q){return {bind(...args){return {async first(){return sql.prepare(q).get(...args)||null},async all(){return {results:sql.prepare(q).all(...args)}},async run(){return sql.prepare(q).run(...args)}}}}}};
+ const previous=globalThis.fetch;globalThis.fetch=async url=>String(url).includes('oauth2.googleapis.com')?Response.json({access_token:'fixture'}):Response.json({playerId:'subject-sin-vinculo',displayName:'Cuenta nueva'});
+ try{const response=await worker.fetch(new Request('https://test.invalid/v1/play-games/session',{method:'POST',body:JSON.stringify({code:'test-code-fixture'})}),env);const result=await response.json();assert.equal(response.status,200);assert.notEqual(result.playerId,player);assert.ok(sql.prepare('SELECT id FROM players WHERE id=?').get(result.playerId))}finally{globalThis.fetch=previous}
+});
 test('un guardado iniciado antes de la pausa no se escribe después de ella',async()=>{
  const {sql,env}=fixture();sql.exec('CREATE TABLE player_saves(player_id TEXT PRIMARY KEY REFERENCES players(id),save_version INTEGER,revision INTEGER,payload TEXT,updated_at TEXT)');
  let injected=false;
