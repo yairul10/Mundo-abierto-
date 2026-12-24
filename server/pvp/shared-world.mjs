@@ -21,6 +21,7 @@ import {COOP_CORRIDOR,constrainCorridor} from './zones.mjs';
 import {coopStopReached} from '../../js/coop-auto-policy.js';
 import {revokeHeldRoomSessions} from '../privacy/room-session-revocation.mjs';
 import {roomAdmissionStatus} from '../privacy/room-admission.mjs';
+import {registerAccountRoom} from '../privacy/account-rooms.mjs';
 const json=(x,status=200)=>Response.json(x,{status});
 const pForProtection=(s,id)=>s.players.find(p=>p.id===id);
 const secret=()=>crypto.randomUUID().replaceAll('-','')+crypto.randomUUID().replaceAll('-','');
@@ -127,6 +128,7 @@ export class SharedWorld extends DurableObject {
   if(body.testGuest===true&&(body.realm!=='test'||!testServerEnabled(this.env)||this.env.TEST_GUEST_ACCESS!=='true'))return {error:'google_required'};
   if(typeof body.accountId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.accountId))return {error:'google_required'};
   const before=await roomAdmissionStatus(this.env.CLANS_DB,body.accountId,body.testGuest===true);if(!before.allowed)return {error:before.error};
+  if(!body.testGuest){try{if(!await registerAccountRoom(this.env.CLANS_DB,body.accountId,this.ctx.id.toString()))return {error:'account_unavailable'}}catch{return {error:'identity_unavailable'}}}
   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('google-play:'+body.accountId)),id=Array.from(new Uint8Array(bytes)).map(v=>v.toString(16).padStart(2,'0')).join('').slice(0,24);
   if(!body.testGuest)await migrateGuestRewards(this.ctx,body.guestKey,id);
   body={...body,rankStats:this.env.LOBBIES?(await this.env.LOBBIES.getByName('ranked-directory-'+(body.realm==='test'?'test':'normal')).rankedRanks([body.accountId]))[body.accountId]:null};

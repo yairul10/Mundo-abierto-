@@ -50,3 +50,8 @@ test('intenta cerrar una sala conocida aunque la API no la enumere',async()=>{
  const f=fixture();f.knownObjects=[{namespace:'rooms',objectId:ids[2]}];f.listObjects=async()=>({objects:[{id:ids[0]}],cursor:null});
  const r=await sweepHeldRoomSessions(f);assert.equal(r.passSucceeded,false);assert.equal(r.roomsAttempted,2);assert.equal(f.rooms[2].sockets[0].closed,true);assert.ok(r.inventory.errors.some(e=>e.stage==='known_object_not_listed'));
 });
+test('incluye las salas aportadas por el registro y se detiene si falla su consulta',async()=>{
+ const f=fixture();f.loadIndexedRooms=async()=>[{namespace:'rooms',objectId:ids[2]}];f.listObjects=async()=>({objects:[{id:ids[0]}],cursor:null});
+ const r=await sweepHeldRoomSessions(f);assert.equal(r.passSucceeded,false);assert.equal(f.rooms[2].sockets[0].closed,true);
+ const g=fixture();g.loadIndexedRooms=async()=>{throw Error('offline')};await assert.rejects(sweepHeldRoomSessions(g),/offline/);assert.equal(g.calls.length,0);
+});
