@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {giftRoute} from './routes.mjs';
-function fixture(){
+function fixture({beforeAttempt}={}){
  const db=new DatabaseSync(':memory:');db.exec("CREATE TABLE players(id TEXT PRIMARY KEY);INSERT INTO players VALUES('admin'),('other'),('a'),('b'),('c'),('user')");db.exec(readFileSync(new URL('../privacy/0003-account-holds.sql',import.meta.url),'utf8'));db.exec(readFileSync(new URL('./0001-gift-codes.sql',import.meta.url),'utf8'));db.exec(readFileSync(new URL('../privacy/0005-gift-retired-uses.sql',import.meta.url),'utf8'));
- const env={CHAT_ADMIN_IDS:'admin',DB:{prepare(sql){return {bind(...values){return {async first(){return db.prepare(sql).get(...values)||null},async all(){return {results:db.prepare(sql).all(...values)}},async run(){return {meta:{changes:Number(db.prepare(sql).run(...values).changes)}}}}},async all(){return {results:db.prepare(sql).all()}}}}}};
+ const env={CHAT_ADMIN_IDS:'admin',DB:{prepare(sql){return {bind(...values){return {async first(){if(beforeAttempt&&sql.includes('INSERT INTO gift_code_attempts')){const fn=beforeAttempt;beforeAttempt=null;fn(db)}return db.prepare(sql).get(...values)||null},async all(){return {results:db.prepare(sql).all(...values)}},async run(){return {meta:{changes:Number(db.prepare(sql).run(...values).changes)}}}}},async all(){return {results:db.prepare(sql).all()}}}}}};
  const call=(actor,path,method='GET',body)=>giftRoute({env,playerId:actor,path,request:new Request('https://example.invalid'+path,{method,...(body?{body:JSON.stringify(body)}:{})})});
  return {call,db};
 }
@@ -76,4 +76,9 @@ test('una pausa anterior a la escritura impide reservar el regalo',()=>{
  const {db}=fixture();const reward='{"credits":1}';db.prepare('INSERT INTO gift_codes VALUES(?,?,1,NULL,1,1)').run('PAUSA',reward);
  db.prepare('INSERT INTO privacy_account_holds VALUES(?,?)').run('a',1);assert.throws(()=>db.prepare('INSERT INTO gift_code_claims VALUES(?,?,?,?)').run('PAUSA','a',reward,2),/gift_unavailable/);assert.equal(db.prepare('SELECT COUNT(*) n FROM gift_code_claims').get().n,0);
  db.prepare('INSERT INTO gift_code_claims VALUES(?,?,?,?)').run('PAUSA','b',reward,2);assert.equal(db.prepare('SELECT COUNT(*) n FROM gift_code_claims').get().n,1);
+});
+test('una pausa durante un canje impide registrar el intento y no afecta otra cuenta',async()=>{
+ const {call,db}=fixture({beforeAttempt:sql=>sql.prepare('INSERT INTO privacy_account_holds VALUES(?,?)').run('a',1)});
+ const blocked=await call('a','/v1/gifts/redeem','POST',{code:'MISSING'});assert.equal(blocked.status,401);assert.equal(db.prepare('SELECT COUNT(*) n FROM gift_code_attempts WHERE player_id=?').get('a').n,0);
+ assert.equal((await call('b','/v1/gifts/redeem','POST',{code:'MISSING'})).status,404);assert.equal(db.prepare('SELECT attempts FROM gift_code_attempts WHERE player_id=?').get('b').attempts,1);
 });

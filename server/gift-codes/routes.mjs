@@ -35,12 +35,17 @@ export async function giftRoute({request,env,playerId,path}){
   if(path==='/v1/gifts/redeem'){
    if(request.method!=='POST')return result(405,{error:'method_not_allowed'});
    const now=Date.now(),windowStart=now-60000;
-   const limit=await env.DB.prepare(`INSERT INTO gift_code_attempts(player_id,window_start,attempts) VALUES(?,?,1)
+   const limit=await env.DB.prepare(`INSERT INTO gift_code_attempts(player_id,window_start,attempts)
+    SELECT ?,?,1 WHERE EXISTS(SELECT 1 FROM players p WHERE p.id=? AND NOT EXISTS
+     (SELECT 1 FROM privacy_account_holds h WHERE h.player_id=p.id))
     ON CONFLICT(player_id) DO UPDATE SET
      window_start=CASE WHEN window_start<=? THEN excluded.window_start ELSE window_start END,
      attempts=CASE WHEN window_start<=? THEN 1 ELSE attempts+1 END
-    RETURNING attempts`).bind(playerId,now,windowStart,windowStart).first();
-   if(!limit||limit.attempts>15)return result(429,{error:'rate_limit'});
+    WHERE EXISTS(SELECT 1 FROM players p WHERE p.id=excluded.player_id AND NOT EXISTS
+     (SELECT 1 FROM privacy_account_holds h WHERE h.player_id=p.id))
+    RETURNING attempts`).bind(playerId,now,playerId,windowStart,windowStart).first();
+   if(!limit)return result(401,{error:'unauthorized'});
+   if(limit.attempts>15)return result(429,{error:'rate_limit'});
    let data,code;try{data=await request.json();code=normalizeCode(data?.code)}catch{return result(400,{error:'invalid_code'})}
    const previous=await env.DB.prepare('SELECT code,rewards FROM gift_code_claims WHERE code=? AND player_id=?').bind(code,playerId).first();
    if(previous)return result(200,{receipt:{id:previous.code,rewards:JSON.parse(previous.rewards)},alreadyClaimed:true});
