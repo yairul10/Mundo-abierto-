@@ -15,7 +15,7 @@ export async function clanChat(db,realm,actor,raw,now=Date.now()){
     WHERE c.realm=? AND c.clan_id=? AND c.created_at>? ORDER BY c.created_at DESC,c.id DESC LIMIT 50`,actor,realm,clan,now-86400000)
   ]);
   if(!membership.results.length)fail('clan_chat_forbidden');
-  return {clanId:clan,role:membership.results[0].role,messages:history.results.reverse().map(m=>({id:m.id,author:m.author,name:'Piloto #'+m.author.replaceAll('-','').slice(-6),text:censorChat(m.text),time:m.created_at}))};
+  return {clanId:clan,role:membership.results[0].role,messages:history.results.reverse().map(m=>({id:m.id,author:m.author,name:m.author==='deleted-account'?'Cuenta eliminada':'Piloto #'+m.author.replaceAll('-','').slice(-6),text:censorChat(m.text),time:m.created_at}))};
  }
  if(typeof raw.id!=='string'||!/^[a-f0-9-]{36}$/i.test(raw.id))fail('invalid_message',400);
  if(action==='delete'){

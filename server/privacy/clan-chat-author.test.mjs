@@ -1,0 +1,57 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import {unlinkClanChatAuthor} from './clan-chat-author.mjs';
+import {clanChat} from '../clans/chat.mjs';
+
+const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+function fixture(){
+ const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
+ for(const path of ['../clans/migrations/0001-clans.sql','../clans/migrations/0005-clan-chat.sql','./0003-account-holds.sql','./0006-clan-chat-authors.sql'])sql.exec(readFileSync(new URL(path,import.meta.url),'utf8'));
+ for(const realm of ['normal','test']){
+  sql.prepare('INSERT INTO clans(realm,id,name,name_key,tag,created_at) VALUES(?,?,?,?,?,?)').run(realm,'one','one','one','ONE',1);
+  sql.prepare('INSERT INTO clan_chat_messages VALUES(?,?,?,?,?,?)').run(realm,'one','from-deleted',id(1),'Hola a todos',999);
+  sql.prepare('INSERT INTO clan_chat_messages VALUES(?,?,?,?,?,?)').run(realm,'one','from-other',id(2),'Hola',1000);
+ }
+ sql.prepare('INSERT INTO clan_members VALUES(?,?,?,?,?)').run('normal',id(2),'one','leader',1);
+ const db={prepare(q){return {bind(...a){return {
+  async run(){return sql.prepare(q).run(...a)},async first(){return sql.prepare(q).get(...a)||null},async all(){return {results:sql.prepare(q).all(...a)}}
+ }}}},async batch(statements){return Promise.all(statements.map(s=>s.all()))}};
+ return {sql,db};
+}
+test('conserva texto y tiempo, desvincula ambos ámbitos y presenta un nombre claro',async()=>{
+ const {sql,db}=fixture();sql.prepare('INSERT INTO privacy_account_holds VALUES(?,?)').run(id(1),1);
+ assert.deepEqual(await unlinkClanChatAuthor(db,id(1)),{status:'author_unlinked'});
+ for(const realm of ['normal','test']){
+  assert.deepEqual({...sql.prepare('SELECT author,text,created_at FROM clan_chat_messages WHERE realm=? AND id=?').get(realm,'from-deleted')},{author:'deleted-account',text:'Hola a todos',created_at:999});
+  assert.equal(sql.prepare('SELECT author FROM clan_chat_messages WHERE realm=? AND id=?').get(realm,'from-other').author,id(2));
+ }
+ const visible=await clanChat(db,'normal',id(2),{action:'history',clanId:'one'},1001);
+ assert.equal(visible.messages.find(m=>m.id==='from-deleted').name,'Cuenta eliminada');
+ assert.equal(visible.messages.find(m=>m.id==='from-deleted').text,'Hola a todos');
+ assert.match(visible.messages.find(m=>m.id==='from-other').name,/^Piloto #/);
+ const later=await clanChat(db,'normal',id(2),{action:'history',clanId:'one'},86401000);
+ assert.equal(later.messages.length,0);
+ await assert.rejects(clanChat(db,'normal',id(1),{action:'history',clanId:'one'},1001),/clan_chat_forbidden/);
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM privacy_clan_chat_commands').get().n,0);
+ await unlinkClanChatAuthor(db,id(1));
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM clan_chat_messages').get().n,4);
+});
+test('rechaza sin pausa o si queda alguna membresía, sin cambiar mensajes',async()=>{
+ const {sql,db}=fixture();
+ await assert.rejects(unlinkClanChatAuthor(db,id(1)),/account_not_paused/);
+ sql.prepare('INSERT INTO privacy_account_holds VALUES(?,?)').run(id(1),1);
+ sql.prepare('INSERT INTO clan_members VALUES(?,?,?,?,?)').run('test',id(1),'one','member',1);
+ await assert.rejects(unlinkClanChatAuthor(db,id(1)),/membership_remaining/);
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM clan_chat_messages WHERE author=?').get(id(1)).n,2);
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM privacy_clan_chat_commands').get().n,0);
+ await assert.rejects(unlinkClanChatAuthor(db,'deleted-account'),/invalid_account/);
+});
+test('un fallo revierte los cambios en todos los ámbitos',async()=>{
+ const {sql,db}=fixture();sql.prepare('INSERT INTO privacy_account_holds VALUES(?,?)').run(id(1),1);
+ sql.exec("CREATE TRIGGER fail_privacy_chat BEFORE UPDATE OF author ON clan_chat_messages WHEN OLD.realm='test' BEGIN SELECT RAISE(ABORT,'simulated_failure'); END;");
+ await assert.rejects(unlinkClanChatAuthor(db,id(1)),/simulated_failure/);
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM clan_chat_messages WHERE author=?').get(id(1)).n,2);
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM privacy_clan_chat_commands').get().n,0);
+});
