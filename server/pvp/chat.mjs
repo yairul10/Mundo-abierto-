@@ -11,6 +11,9 @@ export function initChat(ctx){
  ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS chat_audit(id TEXT PRIMARY KEY,actor TEXT NOT NULL,action TEXT NOT NULL,target TEXT NOT NULL,time INTEGER NOT NULL)');
  ctx.storage.sql.exec('CREATE INDEX IF NOT EXISTS chat_message_time ON chat_messages(time)');
  if(!rows(ctx,'PRAGMA table_info(chat_messages)').some(c=>c.name==='language'))ctx.storage.sql.exec("ALTER TABLE chat_messages ADD COLUMN language TEXT NOT NULL DEFAULT 'es'");
+ // Existing reports keep an unknown date. Never infer or expire them from the
+ // message time: they may have been reported much later.
+ if(!rows(ctx,'PRAGMA table_info(chat_reports)').some(c=>c.name==='created_at'))ctx.storage.sql.exec('ALTER TABLE chat_reports ADD COLUMN created_at INTEGER');
  ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS chat_originals(message_id TEXT PRIMARY KEY,text TEXT NOT NULL,name TEXT NOT NULL)');
  ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS chat_translations(message_id TEXT NOT NULL,language TEXT NOT NULL,text TEXT NOT NULL,PRIMARY KEY(message_id,language))');
  ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS chat_translation_budget(day TEXT PRIMARY KEY,used INTEGER NOT NULL)');
@@ -72,7 +75,7 @@ export async function handleChat(ctx,env,ws,p,m){
   if(!reason||!rows(ctx,'SELECT id FROM chat_messages WHERE id=?',id).length)return error('Elige un mensaje y un motivo.');
   if(rows(ctx,'SELECT id FROM chat_reports WHERE reporter=? AND message_id=?',p.id,id).length)return error('Ya reportaste este mensaje.');
   if(now-(a.chatReportAt||0)<10000)return error('Espera unos segundos entre reportes.');a.chatReportAt=now;ws.serializeAttachment(a);
-  ctx.storage.sql.exec('INSERT OR IGNORE INTO chat_reports(id,reporter,message_id,reason) VALUES(?,?,?,?)',crypto.randomUUID(),p.id,id,reason);reply(ws,{type:'chatNotice',text:'Reporte guardado para revisión.'});return true;
+  ctx.storage.sql.exec('INSERT OR IGNORE INTO chat_reports(id,reporter,message_id,reason,created_at) VALUES(?,?,?,?,?)',crypto.randomUUID(),p.id,id,reason,now);reply(ws,{type:'chatNotice',text:'Reporte guardado para revisión.'});return true;
  }
  if(m.type==='chatSend'){
   if(!env.CHAT_ADMIN_KEY||!String(env.CHAT_ADMIN_IDS||'').trim())return error('Chat pendiente de activar por el administrador.');
