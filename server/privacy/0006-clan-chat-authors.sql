@@ -3,6 +3,9 @@
 CREATE TABLE IF NOT EXISTS privacy_clan_chat_commands (
  account_id TEXT PRIMARY KEY
 );
+-- The cleanup only scans older messages whose author was already unlinked.
+CREATE INDEX IF NOT EXISTS privacy_expired_clan_chat ON clan_chat_messages(created_at)
+ WHERE author='deleted-account';
 CREATE TRIGGER IF NOT EXISTS privacy_clan_chat_check BEFORE INSERT ON privacy_clan_chat_commands
 BEGIN
  SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM privacy_account_holds WHERE player_id=NEW.account_id)

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {unlinkClanChatAuthor,pruneExpiredDeletedClanChat} from './clan-chat-author.mjs';
+import cron,{runClanCleanup} from './clan-chat-cron.mjs';
 import {clanChat} from '../clans/chat.mjs';
 
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
@@ -69,4 +70,39 @@ test('elimina físicamente solo mensajes desvinculados después del tiempo visib
  assert.equal(sql.prepare('SELECT id FROM clan_chat_messages WHERE id=?').get('recent'),undefined);
  assert.equal(sql.prepare('SELECT COUNT(*) n FROM clan_chat_messages').get().n,2);
  await assert.rejects(pruneExpiredDeletedClanChat(db,Infinity),/invalid_clock/);
+});
+test('limita cada ejecución, conserva mensajes ajenos y retoma los pendientes',async()=>{
+ const {sql,db}=fixture();
+ const insert=sql.prepare('INSERT INTO clan_chat_messages VALUES(?,?,?,?,?,?)');
+ for(let i=0;i<2501;i++)insert.run('normal','one','old-'+i,'deleted-account','hola',1);
+ insert.run('normal','one','new','deleted-account','todavía visible',1001);
+ const first=await runClanCleanup(db,86401000);
+ assert.deepEqual(first,{deleted:2500,backlogPossible:true});
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM clan_chat_messages WHERE id LIKE 'old-%'").get().n,1);
+ assert.deepEqual(await runClanCleanup(db,86401000),{deleted:1,backlogPossible:false});
+ assert.equal(sql.prepare('SELECT text FROM clan_chat_messages WHERE id=?').get('new').text,'todavía visible');
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM clan_chat_messages WHERE author IN (?,?)').get(id(1),id(2)).n,4);
+ const plan=sql.prepare("EXPLAIN QUERY PLAN SELECT rowid FROM clan_chat_messages WHERE author='deleted-account' AND created_at<=? ORDER BY created_at,rowid LIMIT ?").all(1000,500);
+ assert.ok(plan.some(row=>row.detail.includes('privacy_expired_clan_chat')));
+});
+test('la tarea programada está desactivada por defecto y propaga errores',async()=>{
+ await cron.scheduled({},{});
+ await assert.rejects(cron.scheduled({},{PRIVACY_CLAN_CLEANUP_ENABLED:'true'}),/privacy_database_missing/);
+ const failed={prepare(){throw Error('database_unavailable')}};
+ await assert.rejects(cron.scheduled({},{PRIVACY_CLAN_CLEANUP_ENABLED:'true',PRIVACY_DB:failed}),/database_unavailable/);
+});
+test('la tarea activada borra solo mensajes vencidos y se puede ejecutar de nuevo',async()=>{
+ const {sql,db}=fixture();
+ sql.prepare('INSERT INTO clan_chat_messages VALUES(?,?,?,?,?,?)').run('normal','one','cron-old','deleted-account','prueba',Date.now()-86401000);
+ sql.prepare('INSERT INTO clan_chat_messages VALUES(?,?,?,?,?,?)').run('normal','one','cron-new','deleted-account','reciente',Date.now());
+ const originalLog=console.log;const logs=[];console.log=entry=>logs.push(JSON.parse(entry));
+ try{
+  await cron.scheduled({},{PRIVACY_CLAN_CLEANUP_ENABLED:'true',PRIVACY_DB:db});
+  await cron.scheduled({},{PRIVACY_CLAN_CLEANUP_ENABLED:'true',PRIVACY_DB:db});
+ }finally{console.log=originalLog}
+ assert.equal(sql.prepare('SELECT id FROM clan_chat_messages WHERE id=?').get('cron-old'),undefined);
+ assert.equal(sql.prepare('SELECT id FROM clan_chat_messages WHERE id=?').get('cron-new').id,'cron-new');
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM clan_chat_messages WHERE author IN (?,?)').get(id(1),id(2)).n,4);
+ assert.deepEqual(logs.map(x=>x.deleted),[1,0]);
+ assert.ok(logs.every(x=>x.event==='privacy_clan_cleanup'&&!JSON.stringify(x).includes('cron-old')));
 });
