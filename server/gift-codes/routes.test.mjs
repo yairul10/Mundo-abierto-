@@ -4,7 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {giftRoute} from './routes.mjs';
 function fixture(){
- const db=new DatabaseSync(':memory:');db.exec(readFileSync(new URL('./0001-gift-codes.sql',import.meta.url),'utf8'));
+ const db=new DatabaseSync(':memory:');db.exec("CREATE TABLE players(id TEXT PRIMARY KEY);INSERT INTO players VALUES('admin'),('other'),('a'),('b'),('c'),('user')");db.exec(readFileSync(new URL('../privacy/0003-account-holds.sql',import.meta.url),'utf8'));db.exec(readFileSync(new URL('./0001-gift-codes.sql',import.meta.url),'utf8'));db.exec(readFileSync(new URL('../privacy/0005-gift-retired-uses.sql',import.meta.url),'utf8'));
  const env={CHAT_ADMIN_IDS:'admin',DB:{prepare(sql){return {bind(...values){return {async first(){return db.prepare(sql).get(...values)||null},async all(){return {results:db.prepare(sql).all(...values)}},async run(){return {meta:{changes:Number(db.prepare(sql).run(...values).changes)}}}}},async all(){return {results:db.prepare(sql).all()}}}}}};
  const call=(actor,path,method='GET',body)=>giftRoute({env,playerId:actor,path,request:new Request('https://example.invalid'+path,{method,...(body?{body:JSON.stringify(body)}:{})})});
  return {call,db};
@@ -28,8 +28,6 @@ test('código vencido no se puede canjear',async()=>{
 test('Worker exige sesión firmada en los endpoints de regalos',async()=>{
  const {default:worker}=await import('../cloud-save/play-games-identity-worker.mjs');
  const {db}=fixture(),secret='fixture-session-secret';
- db.exec("CREATE TABLE players(id TEXT PRIMARY KEY); INSERT INTO players VALUES('user')");
- db.exec(readFileSync(new URL('../privacy/0003-account-holds.sql',import.meta.url),'utf8'));
  const env={GOOGLE_CLIENT_ID:'test',GOOGLE_CLIENT_SECRET:'test',SESSION_SIGNING_KEY:secret,CHAT_ADMIN_IDS:'admin',DB:{prepare(sql){return {bind(...args){return {async first(){return db.prepare(sql).get(...args)||null},async all(){return {results:db.prepare(sql).all(...args)}},async run(){return {meta:{changes:Number(db.prepare(sql).run(...args).changes)}}}}},async all(){return {results:db.prepare(sql).all()}}}}}};
  const base='https://example.invalid/v1/gifts/admin';
  assert.equal((await worker.fetch(new Request(base),env)).status,401);
@@ -55,4 +53,27 @@ test('el código del diseño se crea, canjea y recupera con la cuenta',async()=>
  assert.deepEqual(claim.body.receipt.rewards.cosmetics,['espectro-lava']);
  assert.deepEqual((await call('a','/v1/gifts/claims')).body.claims[0].rewards.cosmetics,['espectro-lava']);
  assert.equal((await call('a','/v1/gifts/redeem','POST',{code:'LAVA1'})).body.alreadyClaimed,true);
+});
+test('al retirar un canje no se libera el cupo ni se afecta el de otra cuenta',async()=>{
+ const {call,db}=fixture();assert.equal((await call('admin','/v1/gifts/admin','POST',{code:'DOS',credits:100,maxUses:2})).status,201);
+ assert.equal((await call('a','/v1/gifts/redeem','POST',{code:'DOS'})).status,200);assert.equal((await call('b','/v1/gifts/redeem','POST',{code:'DOS'})).status,200);
+ db.prepare('DELETE FROM gift_code_claims WHERE player_id=?').run('a');assert.equal((await call('c','/v1/gifts/redeem','POST',{code:'DOS'})).status,409);
+ assert.equal((await call('b','/v1/gifts/claims')).body.claims.length,1);assert.equal((await call('admin','/v1/gifts/admin')).body.codes.find(x=>x.code==='DOS').uses,2);
+ assert.deepEqual({...db.prepare('SELECT * FROM gift_code_retired_uses').get()},{code:'DOS',uses:1});db.prepare('DELETE FROM gift_code_claims WHERE player_id=?').run('a');assert.equal(db.prepare('SELECT uses FROM gift_code_retired_uses').get().uses,1);
+});
+test('la operación se revierte si falla el registro agregado',async()=>{
+ const {call,db}=fixture();await call('admin','/v1/gifts/admin','POST',{code:'UNO',credits:1,maxUses:1});await call('a','/v1/gifts/redeem','POST',{code:'UNO'});
+ db.exec("CREATE TRIGGER fail_retire BEFORE INSERT ON gift_code_retired_uses BEGIN SELECT RAISE(ABORT,'fixture_failure'); END");
+ assert.throws(()=>db.prepare('DELETE FROM gift_code_claims WHERE player_id=?').run('a'),/fixture_failure/);assert.equal(db.prepare('SELECT COUNT(*) n FROM gift_code_claims').get().n,1);
+});
+test('la migración conserva los canjes existentes y puede repetirse',()=>{
+ const db=new DatabaseSync(':memory:'),old=readFileSync(new URL('./0001-gift-codes.sql',import.meta.url),'utf8'),migration=readFileSync(new URL('../privacy/0005-gift-retired-uses.sql',import.meta.url),'utf8');db.exec("CREATE TABLE players(id TEXT PRIMARY KEY);INSERT INTO players VALUES('a'),('b');CREATE TABLE privacy_account_holds(player_id TEXT PRIMARY KEY)");db.exec(old);
+ db.prepare('INSERT INTO gift_codes VALUES(?,?,1,NULL,1,1)').run('ANTERIOR','{"credits":1}');db.prepare('INSERT INTO gift_code_claims VALUES(?,?,?,?)').run('ANTERIOR','a','{"credits":1}',2);
+ db.exec(migration);db.exec(migration);assert.throws(()=>db.prepare('INSERT INTO gift_code_claims VALUES(?,?,?,?)').run('ANTERIOR','b','{"credits":1}',3),/gift_unavailable/);
+ db.prepare('DELETE FROM gift_code_claims WHERE player_id=?').run('a');assert.throws(()=>db.prepare('INSERT INTO gift_code_claims VALUES(?,?,?,?)').run('ANTERIOR','b','{"credits":1}',3),/gift_unavailable/);assert.equal(db.prepare('SELECT uses FROM gift_code_retired_uses').get().uses,1);
+});
+test('una pausa anterior a la escritura impide reservar el regalo',()=>{
+ const {db}=fixture();const reward='{"credits":1}';db.prepare('INSERT INTO gift_codes VALUES(?,?,1,NULL,1,1)').run('PAUSA',reward);
+ db.prepare('INSERT INTO privacy_account_holds VALUES(?,?)').run('a',1);assert.throws(()=>db.prepare('INSERT INTO gift_code_claims VALUES(?,?,?,?)').run('PAUSA','a',reward,2),/gift_unavailable/);assert.equal(db.prepare('SELECT COUNT(*) n FROM gift_code_claims').get().n,0);
+ db.prepare('INSERT INTO gift_code_claims VALUES(?,?,?,?)').run('PAUSA','b',reward,2);assert.equal(db.prepare('SELECT COUNT(*) n FROM gift_code_claims').get().n,1);
 });

@@ -12,7 +12,7 @@ export async function giftRoute({request,env,playerId,path}){
   if(path==='/v1/gifts/admin'){
    if(!admin)return result(403,{error:'admin_required'});
    if(request.method==='GET'){
-    const rows=(await env.DB.prepare('SELECT code,rewards,max_uses,expires_at,active,created_at,(SELECT COUNT(*) FROM gift_code_claims c WHERE c.code=g.code) AS uses FROM gift_codes g ORDER BY created_at DESC LIMIT 100').all()).results;
+    const rows=(await env.DB.prepare('SELECT code,rewards,max_uses,expires_at,active,created_at,(SELECT COUNT(*) FROM gift_code_claims c WHERE c.code=g.code)+COALESCE((SELECT uses FROM gift_code_retired_uses r WHERE r.code=g.code),0) AS uses FROM gift_codes g ORDER BY created_at DESC LIMIT 100').all()).results;
     return result(200,{codes:rows.map(r=>({...r,rewards:JSON.parse(r.rewards)}))});
    }
    if(request.method!=='POST')return result(405,{error:'method_not_allowed'});
