@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
-import {unlinkClanChatAuthor} from './clan-chat-author.mjs';
+import {unlinkClanChatAuthor,pruneExpiredDeletedClanChat} from './clan-chat-author.mjs';
 import {clanChat} from '../clans/chat.mjs';
 
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
@@ -54,4 +54,19 @@ test('un fallo revierte los cambios en todos los ámbitos',async()=>{
  await assert.rejects(unlinkClanChatAuthor(db,id(1)),/simulated_failure/);
  assert.equal(sql.prepare('SELECT COUNT(*) n FROM clan_chat_messages WHERE author=?').get(id(1)).n,2);
  assert.equal(sql.prepare('SELECT COUNT(*) n FROM privacy_clan_chat_commands').get().n,0);
+});
+test('elimina físicamente solo mensajes desvinculados después del tiempo visible de 24 horas',async()=>{
+ const {sql,db}=fixture();sql.prepare('INSERT INTO privacy_account_holds VALUES(?,?)').run(id(1),1);
+ sql.prepare('INSERT INTO clan_chat_messages VALUES(?,?,?,?,?,?)').run('normal','one','recent',id(1),'Mensaje reciente',1001);
+ await unlinkClanChatAuthor(db,id(1));
+ await pruneExpiredDeletedClanChat(db,86401000);
+ for(const realm of ['normal','test']){
+  assert.equal(sql.prepare('SELECT id FROM clan_chat_messages WHERE realm=? AND id=?').get(realm,'from-deleted'),undefined);
+  assert.equal(sql.prepare('SELECT author FROM clan_chat_messages WHERE realm=? AND id=?').get(realm,'from-other').author,id(2));
+ }
+ assert.equal(sql.prepare('SELECT text FROM clan_chat_messages WHERE id=?').get('recent').text,'Mensaje reciente');
+ await pruneExpiredDeletedClanChat(db,86401001);
+ assert.equal(sql.prepare('SELECT id FROM clan_chat_messages WHERE id=?').get('recent'),undefined);
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM clan_chat_messages').get().n,2);
+ await assert.rejects(pruneExpiredDeletedClanChat(db,Infinity),/invalid_clock/);
 });
