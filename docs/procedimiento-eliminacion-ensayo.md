@@ -25,3 +25,10 @@
 - Completar y probar una operación de eliminación integral con cuentas ficticias, incluidos errores, reintentos y acciones concurrentes.
 - Revisar que el registro de salas no degrade la conexión y definir su retención y limpieza.
 - Probar la solicitud desde Android y desde la web, y documentar un mecanismo viable de verificación de identidad.
+
+## Hallazgos adicionales
+
+- La comprobación de D1 de solo lectura `d1-account-inventory.mjs` cuenta referencias de una cuenta en tablas conocidas y señala tablas compartidas, faltantes o desconocidas. No devuelve contenido de registros. Está probada localmente, no cubre datos anidados, identificadores derivados, Durable Objects, copias ni proveedores y no certifica eliminación.
+- Los límites de uso de `gift_codes` se calculan contando filas de `gift_code_claims`. Eliminar una fila sin modificar este diseño puede devolver un uso al código y afectar su límite global. Es necesario definir y probar cómo conservar el límite sin conservar datos personales indebidamente, antes de cualquier eliminación real.
+- Se inspeccionó exclusivamente el esquema de la base del juego; `account_ship_grants` referencia `players` sin una regla `ON DELETE CASCADE`, y existen tablas de historial, invitaciones y acciones compartidas. Hay que tratar explícitamente esas dependencias y datos de otros jugadores. No se modificaron datos de producción.
+- Tres ensayos adicionales del servidor aislado indicaron la versión del código de cada sala y registraron las nueve entradas esperadas; los tres intentos posteriores a la pausa fueron bloqueados. No permiten determinar la causa de la prueba anterior incompleta ni probar transiciones entre versiones.
