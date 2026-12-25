@@ -1,6 +1,7 @@
 import {giftRoute} from '../gift-codes/routes.mjs';
 import {createDeletionRequest} from '../privacy/deletion-request.mjs';
 import {accountAvailable} from '../privacy/account-availability.mjs';
+import {webDeletionHttp} from '../privacy/web-google-http.mjs';
 // Cosmos Legacy Google Play Games identity endpoint.
 // Deploy as a separate Cloudflare Worker with D1 DB, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and SESSION_SIGNING_KEY bindings.
 // Do not deploy over the existing guest backup Worker without routing review.
@@ -35,6 +36,8 @@ async function activeSession(request,env){
 }
 export default {
  async fetch(request,env){
+  const requestPath=new URL(request.url).pathname;
+  if(requestPath==='/v1/privacy/web/start'||requestPath==='/v1/privacy/web/callback')return webDeletionHttp(request,env);
   const origin=request.headers.get('origin')||'';
   if(request.method==='OPTIONS'&&origins.has(origin))return new Response(null,{status:204,headers:{'access-control-allow-origin':origin,'access-control-allow-methods':'GET,PUT,POST,OPTIONS','access-control-allow-headers':'Content-Type,Authorization','vary':'Origin'}});
   if(origin&&!origins.has(origin))return reply({error:'origin_not_allowed'},403);

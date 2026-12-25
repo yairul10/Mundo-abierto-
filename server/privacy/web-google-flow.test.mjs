@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {startWebDeletionVerification,completeWebDeletionVerification} from './web-google-flow.mjs';
+import {runWebFlowCleanup} from './clan-chat-cron.mjs';
 const id='00000000-0000-4000-8000-000000000001';
 const env={GOOGLE_CLIENT_ID:'client',GOOGLE_CLIENT_SECRET:'secret',PRIVACY_WEB_REDIRECT_URI:'https://example.com/privacy/callback'};
 function fixture(){
@@ -37,4 +38,13 @@ test('caducidad, fallos de Google y solicitudes simultáneas no generan verifica
  const third=await startWebDeletionVerification({db,env,now:601002}),thirdState=new URL(third.authorizationUrl).searchParams.get('state');
  await assert.rejects(completeWebDeletionVerification({db,env,state:thirdState,browserSecret:third.browserSecret,code:'code',now:601003,fetcher:async()=>new Response('',{status:401})}),/verification_unavailable/);
  assert.equal(sql.prepare('SELECT COUNT(*) n FROM privacy_deletion_requests').get().n,1);
+});
+test('limpia por lotes intentos vencidos y conserva los que siguen activos',async()=>{
+ const {sql,db}=fixture(),insert=sql.prepare('INSERT INTO privacy_web_google_flows VALUES(?,?,?,?)');
+ for(let n=0;n<2501;n++)insert.run('old-'+n,'browser','verifier',1000);
+ insert.run('active','browser','verifier',1001);
+ assert.deepEqual(await runWebFlowCleanup(db,1000),{deleted:2500,backlogPossible:true});
+ assert.deepEqual(await runWebFlowCleanup(db,1000),{deleted:1,backlogPossible:false});
+ assert.ok(sql.prepare("SELECT 1 FROM privacy_web_google_flows WHERE state_hash='active'").get());
+ assert.deepEqual(await runWebFlowCleanup(db,1001),{deleted:1,backlogPossible:false});
 });

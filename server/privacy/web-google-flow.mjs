@@ -10,6 +10,13 @@ const encode=bytes=>btoa(String.fromCharCode(...bytes)).replaceAll('+','-').repl
 const random=()=>encode(crypto.getRandomValues(new Uint8Array(32)));
 const digest=async text=>encode(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))));
 function checkClock(now){if(!Number.isSafeInteger(now)||now<0||now>Number.MAX_SAFE_INTEGER-600000)throw Error('verification_unavailable')}
+export async function pruneExpiredWebVerificationFlows(db,now=Date.now(),limit=500){
+ checkClock(now);if(!db||!Number.isInteger(limit)||limit<1||limit>500)throw Error('verification_unavailable');
+ const result=await db.prepare('DELETE FROM privacy_web_google_flows WHERE state_hash IN (SELECT state_hash FROM privacy_web_google_flows WHERE expires_at<=? ORDER BY expires_at LIMIT ?)').bind(now,limit).run();
+ const changes=result?.meta?.changes??result?.changes;
+ if(result?.success===false||!Number.isInteger(changes)||changes<0||changes>limit)throw Error('verification_unavailable');
+ return {deleted:changes};
+}
 export async function startWebDeletionVerification({db,env,now=Date.now()}){
  checkClock(now);
  if(!db||typeof env?.GOOGLE_CLIENT_ID!=='string'||!env.GOOGLE_CLIENT_ID||typeof env.PRIVACY_WEB_REDIRECT_URI!=='string')throw Error('verification_unavailable');
@@ -17,7 +24,7 @@ export async function startWebDeletionVerification({db,env,now=Date.now()}){
  if(redirect.protocol!=='https:'||redirect.username||redirect.password||redirect.hash)throw Error('verification_unavailable');
  const state=random(),browserSecret=random(),verifier=random(),stateHash=await digest(state),browserHash=await digest(browserSecret),challenge=await digest(verifier);
  // Bound routine cleanup, so expired flows do not persist forever when active.
- await db.prepare('DELETE FROM privacy_web_google_flows WHERE state_hash IN (SELECT state_hash FROM privacy_web_google_flows WHERE expires_at<=? ORDER BY expires_at LIMIT 500)').bind(now).run();
+ await pruneExpiredWebVerificationFlows(db,now);
  await db.prepare('INSERT INTO privacy_web_google_flows(state_hash,browser_hash,verifier,expires_at) VALUES(?,?,?,?)').bind(stateHash,browserHash,verifier,now+600000).run();
  const url=new URL('https://accounts.google.com/o/oauth2/v2/auth');
  for(const [key,value] of Object.entries({client_id:env.GOOGLE_CLIENT_ID,redirect_uri:redirect.href,response_type:'code',scope:'https://www.googleapis.com/auth/games_lite',state,code_challenge:challenge,code_challenge_method:'S256'}))url.searchParams.set(key,value);
