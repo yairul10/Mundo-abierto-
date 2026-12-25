@@ -22,6 +22,7 @@ import {coopStopReached} from '../../js/coop-auto-policy.js';
 import {revokeHeldRoomSessions} from '../privacy/room-session-revocation.mjs';
 import {roomAdmissionStatus} from '../privacy/room-admission.mjs';
 import {registerAccountRoom} from '../privacy/account-rooms.mjs';
+import {drainKnownClanOutbox} from '../privacy/clan-outbox-step.mjs';
 const json=(x,status=200)=>Response.json(x,{status});
 const pForProtection=(s,id)=>s.players.find(p=>p.id===id);
 const secret=()=>crypto.randomUUID().replaceAll('-','')+crypto.randomUUID().replaceAll('-','');
@@ -30,6 +31,9 @@ export class SharedWorld extends DurableObject {
  globalChat(p,message){return globalChatRequest(this.ctx,this.env,p,message)}
  // Internal RPC only. Call after placing the account on hold and discovering this room.
  async revokeHeldAccount(accountId){return revokeHeldRoomSessions({db:this.env.CLANS_DB,accountId,world:this.worldLoad(),sockets:this.ctx.getWebSockets(),disconnect:ws=>this.worldDisconnect(ws),save:(world,force)=>this.worldSave(world,force)})}
+ // Internal experimental RPC; a result is never proof that all rooms or
+ // in-flight events have been discovered and settled.
+ async drainHeldClanOutbox(accountId){return drainKnownClanOutbox({ctx:this.ctx,db:this.env.CLANS_DB,accountId})}
  // SQLite is authoritative at checkpoints; live combat stays in memory in both realms.
  worldLoad(){
   if(this.memory)return this.memory;
