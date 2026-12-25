@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {sweepHeldRoomSessions} from './room-session-sweep.mjs';
 import {revokeHeldRoomSessions} from './room-session-revocation.mjs';
-import {createRoomRevoker} from './room-revocation-adapter.mjs';
+import {createRoomRevoker,createRoomOutboxDrainer} from './room-revocation-adapter.mjs';
 const accountId='00000000-0000-4000-8000-000000000001',other='00000000-0000-4000-8000-000000000002',pilotId='a'.repeat(24),ids=['1'.repeat(64),'2'.repeat(64),'3'.repeat(64)];
 function fixture(){
  const sql=new DatabaseSync(':memory:');sql.exec('CREATE TABLE privacy_account_holds(player_id TEXT PRIMARY KEY)');sql.prepare('INSERT INTO privacy_account_holds VALUES(?)').run(accountId);
@@ -54,4 +54,25 @@ test('incluye las salas aportadas por el registro y se detiene si falla su consu
  const f=fixture();f.loadIndexedRooms=async()=>[{namespace:'rooms',objectId:ids[2]}];f.listObjects=async()=>({objects:[{id:ids[0]}],cursor:null});
  const r=await sweepHeldRoomSessions(f);assert.equal(r.passSucceeded,false);assert.equal(f.rooms[2].sockets[0].closed,true);
  const g=fixture();g.loadIndexedRooms=async()=>{throw Error('offline')};await assert.rejects(sweepHeldRoomSessions(g),/offline/);assert.equal(g.calls.length,0);
+});
+test('desconecta antes de revisar misiones de cada sala y mantiene la revisión pendiente',async()=>{
+ const f=fixture(),visited=[];
+ f.drainRoom=async(ns,id,account)=>{assert.ok(f.calls.includes(id));assert.equal(account,accountId);visited.push(id);return {saved:1,pending:0,unresolved:0,unclassified:0,holdLost:false,needsReview:true}};
+ const result=await sweepHeldRoomSessions(f);
+ assert.deepEqual(visited,ids);assert.equal(result.missions.saved,3);assert.equal(result.missions.roomsAttempted,3);
+ assert.equal(result.passSucceeded,true);assert.equal(result.needsReview,true);assert.equal(result.inventory.coverageVerified,false);
+});
+test('no vacía una sala cuyo cierre falló e informa eventos pendientes u objetos inaccesibles',async()=>{
+ const f=fixture(),original=f.revokeRoom;f.revokeRoom=async(ns,id,a)=>{if(id===ids[0])throw Error('offline');return original(ns,id,a)};
+ const calls=[];f.drainRoom=async(ns,id)=>{calls.push(id);if(id===ids[1])return {saved:0,pending:1,unresolved:1,unclassified:0,holdLost:false,needsReview:true};throw Error('offline')};
+ const result=await sweepHeldRoomSessions(f);
+ assert.deepEqual(calls,[ids[1],ids[2]]);assert.equal(result.passSucceeded,false);
+ assert.deepEqual(result.errors.map(x=>x.stage),['revoke','missions_pending','missions_unavailable']);
+ assert.equal(result.missions.pending,1);assert.equal(result.needsReview,true);
+});
+test('el adaptador de misiones solo alcanza espacios y salas explícitamente permitidos',async()=>{
+ const called=[];const drain=createRoomOutboxDrainer({rooms:{idFromString:x=>x,get:id=>({async drainHeldClanOutbox(account){called.push({id,account});return {needsReview:true}}})}});
+ assert.deepEqual(await drain('rooms',ids[0],accountId),{needsReview:true});assert.deepEqual(called,[{id:ids[0],account:accountId}]);
+ await assert.rejects(drain('other',ids[0],accountId),/invalid_room_target/);
+ await assert.rejects(drain('rooms','bad',accountId),/invalid_room_target/);
 });
