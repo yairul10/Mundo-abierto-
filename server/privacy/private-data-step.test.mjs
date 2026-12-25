@@ -8,6 +8,7 @@ import {unlinkClanChatAuthor} from './clan-chat-author.mjs';
 import {preserveClanMissionTotals} from './clan-mission-step.mjs';
 import {preserveClanInvitations} from './clan-invitation-step.mjs';
 import {clanMembership} from '../clans/membership.mjs';
+import {preserveClanSharedRecords} from './clan-shared-step.mjs';
 
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const owned=['gift_code_claims','gift_code_attempts','auto_pro_usage','auto_pro_balances','account_ship_grants','player_backup_tests','player_light_backup_tests','level_history','save_audit','player_saves'];
@@ -22,9 +23,9 @@ function fixture(){
   CREATE TABLE save_audit(player_id TEXT REFERENCES players(id));
   CREATE TABLE account_ship_grants(player_id TEXT NOT NULL REFERENCES players(id),ship_id TEXT NOT NULL,PRIMARY KEY(player_id,ship_id));
   CREATE TABLE clan_mission_events(realm TEXT,event_id TEXT,account_id TEXT,clan_id TEXT,week INTEGER,kind TEXT,occurred_at INTEGER,PRIMARY KEY(realm,event_id,account_id));
-  CREATE TABLE clan_admin_actions(actor_id TEXT,target_id TEXT);
-  CREATE TABLE clan_creation_payments(account_id TEXT);`);
- for(const path of ['../clans/migrations/0001-clans.sql','../clans/migrations/0005-clan-chat.sql','./0001-deletion-requests.sql','./0002-clan-removal.sql','./0003-account-holds.sql','../gift-codes/0001-gift-codes.sql','../auto-time/0002-auto-pro-ledger.sql','./0005-gift-retired-uses.sql','./0006-clan-chat-authors.sql','./0007-private-data-step.sql','./0009-clan-mission-aggregate.sql','./0010-clan-invitation-guard.sql','./0011-clan-invitation-preserve.sql'])sql.exec(readFileSync(new URL(path,import.meta.url),'utf8'));
+  CREATE TABLE clan_admin_actions(realm TEXT,operation_id TEXT,clan_id TEXT,actor_id TEXT,target_id TEXT,action TEXT,created_at INTEGER,PRIMARY KEY(realm,operation_id));
+  CREATE TABLE clan_creation_payments(realm TEXT,operation_id TEXT,account_id TEXT,expected_revision INTEGER,PRIMARY KEY(realm,operation_id));`);
+ for(const path of ['../clans/migrations/0001-clans.sql','../clans/migrations/0005-clan-chat.sql','./0001-deletion-requests.sql','./0002-clan-removal.sql','./0003-account-holds.sql','../gift-codes/0001-gift-codes.sql','../auto-time/0002-auto-pro-ledger.sql','./0005-gift-retired-uses.sql','./0006-clan-chat-authors.sql','./0007-private-data-step.sql','./0009-clan-mission-aggregate.sql','./0010-clan-invitation-guard.sql','./0011-clan-invitation-preserve.sql','./0012-clan-shared-records.sql'])sql.exec(readFileSync(new URL(path,import.meta.url),'utf8'));
  const rewards=JSON.stringify({autoTime:{autoPro:60}});
  sql.prepare('INSERT INTO gift_codes VALUES(?,?,2,NULL,1,0)').run('CODE',rewards);
  for(const n of [1,2]){
@@ -86,6 +87,9 @@ test('integra sucesión y desvinculación de chat con el paso de datos propios',
  sql.prepare("INSERT INTO clan_chat_messages VALUES('normal','one','owner-msg',?,'mensaje original',1)").run(id(1));
  sql.prepare("INSERT INTO clan_chat_messages VALUES('normal','one','other-msg',?,'mensaje ajeno',2)").run(id(2));
  sql.prepare("INSERT INTO clan_mission_events VALUES('normal',?,?,'one',1,'nexo',1)").run(id(20),id(1));
+ sql.prepare("INSERT INTO clan_admin_actions VALUES('normal',?,'one',?,?,'promote',1)").run(id(30),id(1),id(2));
+ sql.prepare("INSERT INTO clan_creation_payments VALUES('normal',?,?,1)").run(id(31),id(1));
+ sql.prepare("INSERT INTO clan_creation_receipts VALUES('normal',?,?,'one',200000,1)").run(id(31),id(1));
  sql.prepare('INSERT INTO players VALUES(?)').run(id(3));
  sql.prepare("INSERT INTO clan_invitations VALUES('normal','one',?,?,1,1000)").run(id(3),id(1));
  sql.prepare('INSERT INTO privacy_account_holds VALUES(?,?)').run(id(1),1);
@@ -94,6 +98,8 @@ test('integra sucesión y desvinculación de chat con el paso de datos propios',
  await unlinkClanChatAuthor(db,id(1));
  await assert.rejects(removePrivateDataStep(db,id(1),id(11)),/clan_cleanup_incomplete/);
  await preserveClanMissionTotals(db,id(1),id(11));
+ await assert.rejects(removePrivateDataStep(db,id(1),id(11)),/shared_clan_data_requires_review/);
+ await preserveClanSharedRecords(db,id(1),id(11));
  await removePrivateDataStep(db,id(1),id(11));
  assert.equal(sql.prepare('SELECT role FROM clan_members WHERE account_id=?').get(id(2)).role,'leader');
  assert.equal(sql.prepare('SELECT COUNT(*) n FROM clan_members WHERE account_id=?').get(id(1)).n,0);
@@ -102,6 +108,7 @@ test('integra sucesión y desvinculación de chat con el paso de datos propios',
  assert.equal(sql.prepare('SELECT COUNT(*) n FROM player_saves WHERE player_id=?').get(id(1)).n,0);
  assert.equal(sql.prepare('SELECT COUNT(*) n FROM player_saves WHERE player_id=?').get(id(2)).n,1);
  assert.equal(sql.prepare('SELECT COUNT(*) n FROM clan_retired_mission_events WHERE event_id=?').get(id(20)).n,1);
+ assert.equal(sql.prepare('SELECT account_id FROM clan_creation_receipts WHERE operation_id=?').get(id(31)).account_id,'deleted-account');
  assert.deepEqual(await clanMembership(db,'normal',id(3),{action:'acceptInvite',clanId:'one'},100),{joined:true});
  assert.ok(sql.prepare('SELECT 1 FROM player_identities WHERE player_id=?').get(id(1)));
 });
