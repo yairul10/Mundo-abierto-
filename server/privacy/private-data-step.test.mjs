@@ -22,7 +22,7 @@ function fixture(){
   CREATE TABLE clan_mission_events(realm TEXT,event_id TEXT,account_id TEXT,clan_id TEXT,week INTEGER,kind TEXT,occurred_at INTEGER,PRIMARY KEY(realm,event_id,account_id));
   CREATE TABLE clan_admin_actions(actor_id TEXT,target_id TEXT);
   CREATE TABLE clan_creation_payments(account_id TEXT);`);
- for(const path of ['../clans/migrations/0001-clans.sql','../clans/migrations/0005-clan-chat.sql','./0001-deletion-requests.sql','./0002-clan-removal.sql','./0003-account-holds.sql','../gift-codes/0001-gift-codes.sql','../auto-time/0002-auto-pro-ledger.sql','./0005-gift-retired-uses.sql','./0006-clan-chat-authors.sql','./0007-private-data-step.sql','./0009-clan-mission-aggregate.sql'])sql.exec(readFileSync(new URL(path,import.meta.url),'utf8'));
+ for(const path of ['../clans/migrations/0001-clans.sql','../clans/migrations/0005-clan-chat.sql','./0001-deletion-requests.sql','./0002-clan-removal.sql','./0003-account-holds.sql','../gift-codes/0001-gift-codes.sql','../auto-time/0002-auto-pro-ledger.sql','./0005-gift-retired-uses.sql','./0006-clan-chat-authors.sql','./0007-private-data-step.sql','./0009-clan-mission-aggregate.sql','./0010-clan-invitation-guard.sql'])sql.exec(readFileSync(new URL(path,import.meta.url),'utf8'));
  const rewards=JSON.stringify({autoTime:{autoPro:60}});
  sql.prepare('INSERT INTO gift_codes VALUES(?,?,2,NULL,1,0)').run('CODE',rewards);
  for(const n of [1,2]){

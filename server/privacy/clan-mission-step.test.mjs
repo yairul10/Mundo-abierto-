@@ -10,7 +10,7 @@ const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const now=1000000000,week=clanWeek(now);
 function fixture(){
  const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON;CREATE TABLE players(id TEXT PRIMARY KEY);');
- for(const path of ['../clans/migrations/0001-clans.sql','./0001-deletion-requests.sql','./0002-clan-removal.sql','./0003-account-holds.sql'])sql.exec(readFileSync(new URL(path,import.meta.url),'utf8'));
+ for(const path of ['../clans/migrations/0001-clans.sql','./0001-deletion-requests.sql','./0002-clan-removal.sql','./0003-account-holds.sql','./0010-clan-invitation-guard.sql'])sql.exec(readFileSync(new URL(path,import.meta.url),'utf8'));
  sql.exec(`CREATE TABLE clan_mission_events(realm TEXT NOT NULL,event_id TEXT NOT NULL,account_id TEXT NOT NULL,clan_id TEXT NOT NULL,week INTEGER NOT NULL,kind TEXT NOT NULL,occurred_at INTEGER NOT NULL,PRIMARY KEY(realm,event_id,account_id),FOREIGN KEY(realm,clan_id) REFERENCES clans(realm,id) ON DELETE CASCADE);
  CREATE TABLE clan_war_points(realm TEXT,clan_id TEXT,week INTEGER,points INTEGER);`);
  sql.exec(readFileSync(new URL('./0009-clan-mission-aggregate.sql',import.meta.url),'utf8'));

@@ -6,7 +6,7 @@ import {removeClanMembership} from './clan-removal.mjs';
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 function fixture(){
  const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
- for(const f of ['../clans/migrations/0001-clans.sql','../clans/migrations/0005-clan-chat.sql','./0002-clan-removal.sql'])sql.exec(readFileSync(new URL(f,import.meta.url),'utf8'));
+ for(const f of ['../clans/migrations/0001-clans.sql','../clans/migrations/0005-clan-chat.sql','./0002-clan-removal.sql','./0010-clan-invitation-guard.sql'])sql.exec(readFileSync(new URL(f,import.meta.url),'utf8'));
  const db={prepare(q){return {bind(...a){return {async run(){return sql.prepare(q).run(...a)},async first(){return sql.prepare(q).get(...a)||null}}}}}};
  function clan(realm='normal',name='one'){sql.prepare('INSERT INTO clans(realm,id,name,name_key,tag,created_at) VALUES(?,?,?,?,?,?)').run(realm,name,name,name, name.toUpperCase(),1)}
  function add(n,role,time,realm='normal',clanId='one'){sql.prepare('INSERT INTO clan_members VALUES(?,?,?,?,?)').run(realm,id(n),clanId,role,time)}
@@ -51,4 +51,16 @@ test('un fallo al transferir revierte también la salida del líder',async()=>{
  assert.equal(f.sql.prepare('SELECT role FROM clan_members WHERE account_id=?').get(id(1)).role,'leader');
  assert.equal(f.sql.prepare('SELECT role FROM clan_members WHERE account_id=?').get(id(2)).role,'member');
  assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM privacy_clan_removals').get().n,0);
+});
+test('detiene la salida si invalidaría una invitación ajena, pero permite borrar el clan vacío',async()=>{
+ const f=fixture();f.clan();f.add(1,'leader',1);f.add(2,'officer',2);
+ f.sql.prepare('INSERT INTO clan_invitations VALUES(?,?,?,?,?,?)').run('normal','one',id(3),id(1),1,1000);
+ await assert.rejects(removeClanMembership(f.db,'normal',id(1)),/sent_invitations_require_review/);
+ assert.equal(f.sql.prepare('SELECT role FROM clan_members WHERE account_id=?').get(id(1)).role,'leader');
+ assert.equal(f.sql.prepare('SELECT role FROM clan_members WHERE account_id=?').get(id(2)).role,'officer');
+ assert.ok(f.sql.prepare('SELECT 1 FROM clan_invitations WHERE account_id=?').get(id(3)));
+ f.sql.prepare('DELETE FROM clan_members WHERE account_id=?').run(id(2));
+ await removeClanMembership(f.db,'normal',id(1));
+ assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM clans').get().n,0);
+ assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM clan_invitations').get().n,0);
 });
