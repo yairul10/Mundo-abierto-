@@ -9,13 +9,14 @@ import {preserveClanMissionTotals} from './clan-mission-step.mjs';
 import {preserveClanInvitations} from './clan-invitation-step.mjs';
 import {clanMembership} from '../clans/membership.mjs';
 import {preserveClanSharedRecords} from './clan-shared-step.mjs';
+import {startWebDeletionVerification,completeWebDeletionVerification} from './web-google-flow.mjs';
 
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const owned=['gift_code_claims','gift_code_attempts','auto_pro_usage','auto_pro_balances','account_ship_grants','player_backup_tests','player_light_backup_tests','level_history','save_audit','player_saves'];
 function fixture(){
  const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
  sql.exec(`CREATE TABLE players(id TEXT PRIMARY KEY);
-  CREATE TABLE player_identities(player_id TEXT NOT NULL REFERENCES players(id),provider_subject TEXT NOT NULL);
+  CREATE TABLE player_identities(provider TEXT NOT NULL,provider_subject TEXT NOT NULL,player_id TEXT NOT NULL REFERENCES players(id));
   CREATE TABLE player_saves(player_id TEXT PRIMARY KEY REFERENCES players(id),payload TEXT);
   CREATE TABLE player_backup_tests(player_id TEXT PRIMARY KEY REFERENCES players(id));
   CREATE TABLE player_light_backup_tests(player_id TEXT PRIMARY KEY REFERENCES players(id));
@@ -25,12 +26,12 @@ function fixture(){
   CREATE TABLE clan_mission_events(realm TEXT,event_id TEXT,account_id TEXT,clan_id TEXT,week INTEGER,kind TEXT,occurred_at INTEGER,PRIMARY KEY(realm,event_id,account_id));
   CREATE TABLE clan_admin_actions(realm TEXT,operation_id TEXT,clan_id TEXT,actor_id TEXT,target_id TEXT,action TEXT,created_at INTEGER,PRIMARY KEY(realm,operation_id));
   CREATE TABLE clan_creation_payments(realm TEXT,operation_id TEXT,account_id TEXT,expected_revision INTEGER,PRIMARY KEY(realm,operation_id));`);
- for(const path of ['../clans/migrations/0001-clans.sql','../clans/migrations/0005-clan-chat.sql','./0001-deletion-requests.sql','./0002-clan-removal.sql','./0003-account-holds.sql','../gift-codes/0001-gift-codes.sql','../auto-time/0002-auto-pro-ledger.sql','./0005-gift-retired-uses.sql','./0006-clan-chat-authors.sql','./0007-private-data-step.sql','./0009-clan-mission-aggregate.sql','./0010-clan-invitation-guard.sql','./0011-clan-invitation-preserve.sql','./0012-clan-shared-records.sql'])sql.exec(readFileSync(new URL(path,import.meta.url),'utf8'));
+ for(const path of ['../clans/migrations/0001-clans.sql','../clans/migrations/0005-clan-chat.sql','./0001-deletion-requests.sql','./0002-clan-removal.sql','./0003-account-holds.sql','../gift-codes/0001-gift-codes.sql','../auto-time/0002-auto-pro-ledger.sql','./0005-gift-retired-uses.sql','./0006-clan-chat-authors.sql','./0007-private-data-step.sql','./0008-web-google-flow.sql','./0009-clan-mission-aggregate.sql','./0010-clan-invitation-guard.sql','./0011-clan-invitation-preserve.sql','./0012-clan-shared-records.sql'])sql.exec(readFileSync(new URL(path,import.meta.url),'utf8'));
  const rewards=JSON.stringify({autoTime:{autoPro:60}});
  sql.prepare('INSERT INTO gift_codes VALUES(?,?,2,NULL,1,0)').run('CODE',rewards);
  for(const n of [1,2]){
   sql.prepare('INSERT INTO players VALUES(?)').run(id(n));
-  sql.prepare('INSERT INTO player_identities VALUES(?,?)').run(id(n),'google-'+n);
+  sql.prepare('INSERT INTO player_identities VALUES(?,?,?)').run('google_play_games','google-'+n,id(n));
   sql.prepare('INSERT INTO player_saves VALUES(?,?)').run(id(n),'{"gold":100}');
   for(const table of ['player_backup_tests','player_light_backup_tests','level_history','save_audit'])sql.prepare(`INSERT INTO ${table} VALUES(?)`).run(id(n));
   sql.prepare('INSERT INTO account_ship_grants VALUES(?,?)').run(id(n),'ship');
@@ -110,6 +111,26 @@ test('integra sucesión y desvinculación de chat con el paso de datos propios',
  assert.equal(sql.prepare('SELECT COUNT(*) n FROM clan_retired_mission_events WHERE event_id=?').get(id(20)).n,1);
  assert.equal(sql.prepare('SELECT account_id FROM clan_creation_receipts WHERE operation_id=?').get(id(31)).account_id,'deleted-account');
  assert.deepEqual(await clanMembership(db,'normal',id(3),{action:'acceptInvite',clanId:'one'},100),{joined:true});
+ assert.ok(sql.prepare('SELECT 1 FROM player_identities WHERE player_id=?').get(id(1)));
+});
+test('verificación web y pasos de D1 funcionan juntos sin afectar al otro jugador',async()=>{
+ const {sql,db}=fixture(),env={GOOGLE_CLIENT_ID:'client',GOOGLE_CLIENT_SECRET:'secret',PRIVACY_WEB_REDIRECT_URI:'https://example.com/privacy/callback'};
+ sql.prepare('DELETE FROM privacy_deletion_requests WHERE player_id=?').run(id(1));
+ sql.prepare("INSERT INTO clans(realm,id,name,name_key,tag,created_at) VALUES('normal','one','Test Clan','test clan','TEST',1)").run();
+ sql.prepare("INSERT INTO clan_members VALUES('normal',?,'one','leader',1),('normal',?,'one','officer',2)").run(id(1),id(2));
+ sql.prepare("INSERT INTO clan_chat_messages VALUES('normal','one','owner-msg',?,'hola',1)").run(id(1));
+ sql.prepare("INSERT INTO clan_mission_events VALUES('normal',?,?,'one',1,'nexo',1)").run(id(20),id(1));
+ const start=await startWebDeletionVerification({db,env,now:1000}),state=new URL(start.authorizationUrl).searchParams.get('state');
+ const fetcher=async url=>url==='https://oauth2.googleapis.com/token'?Response.json({access_token:'fake-token'}):Response.json({playerId:'google-1'});
+ const request=await completeWebDeletionVerification({db,env,state,browserSecret:start.browserSecret,code:'fake-code',now:1001,fetcher});
+ assert.equal(sql.prepare('SELECT player_id FROM privacy_deletion_requests WHERE request_id=?').get(request.reference).player_id,id(1));
+ sql.prepare('INSERT INTO privacy_account_holds VALUES(?,?)').run(id(1),1002);
+ await preserveClanInvitations(db,id(1),request.reference);await removeClanMembership(db,'normal',id(1));
+ await unlinkClanChatAuthor(db,id(1));await preserveClanMissionTotals(db,id(1),request.reference);
+ await preserveClanSharedRecords(db,id(1),request.reference);await removePrivateDataStep(db,id(1),request.reference);
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM player_saves WHERE player_id=?').get(id(1)).n,0);
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM player_saves WHERE player_id=?').get(id(2)).n,1);
+ assert.equal(sql.prepare('SELECT role FROM clan_members WHERE account_id=?').get(id(2)).role,'leader');
  assert.ok(sql.prepare('SELECT 1 FROM player_identities WHERE player_id=?').get(id(1)));
 });
 test('si falla cualquier borrado o falta el contador de regalos no deja cambios parciales',async()=>{
