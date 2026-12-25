@@ -36,20 +36,37 @@ export async function handleChat(ctx,env,ws,p,m){
  }
  if(m.type==='chatAdminList'||m.type==='chatModerate'){
   if(!a.chatAdmin||!adminAllowed||!env.CHAT_ADMIN_KEY)return error('Sin permisos.');
+  const before=m.before??null;
+  if(before!==null&&(!Number.isSafeInteger(before?.time)||typeof before?.id!=='string'||before.id.length<1||before.id.length>128))return error('Página inválida.');
   if(m.type==='chatModerate'){
-   const r=rows(ctx,'SELECT r.*,m.author,m.name,COALESCE(o.text,m.text) AS text FROM chat_reports r JOIN chat_messages m ON m.id=r.message_id LEFT JOIN chat_originals o ON o.message_id=m.id WHERE r.id=?',String(m.reportId||''))[0];
+   const r=rows(ctx,'SELECT r.*,m.author,m.name,m.time,m.deleted AS message_deleted,COALESCE(o.text,m.text) AS text FROM chat_reports r JOIN chat_messages m ON m.id=r.message_id LEFT JOIN chat_originals o ON o.message_id=m.id WHERE r.id=?',String(m.reportId||''))[0];
    if(!r)return error('Reporte no encontrado.');
-   if(!['dismiss','delete','muteHour','muteDay','banChat','unmute'].includes(m.action))return error('Acción inválida.');
+   if(!['dismiss','delete','muteHour','muteDay','banChat','unmute','purgeReport'].includes(m.action))return error('Acción inválida.');
    ctx.storage.transactionSync(()=>{
-    if(m.action==='delete')ctx.storage.sql.exec('UPDATE chat_messages SET deleted=1 WHERE id=?',r.message_id);
-    if(['muteHour','muteDay','banChat'].includes(m.action))ctx.storage.sql.exec('INSERT INTO chat_sanctions VALUES(?,?,?) ON CONFLICT(target) DO UPDATE SET until=excluded.until,reason=excluded.reason',r.author,m.action==='banChat'?Number.MAX_SAFE_INTEGER:now+(m.action==='muteHour'?3600000:86400000),r.reason);
-    if(m.action==='unmute')ctx.storage.sql.exec('DELETE FROM chat_sanctions WHERE target=?',r.author);
-    ctx.storage.sql.exec('UPDATE chat_reports SET status=? WHERE id=?',m.action,r.id);
-    ctx.storage.sql.exec('INSERT INTO chat_audit VALUES(?,?,?,?,?)',crypto.randomUUID(),p.id,m.action,r.author,now);
+    if(m.action==='purgeReport'){
+     ctx.storage.sql.exec('DELETE FROM chat_reports WHERE id=?',r.id);
+     // Retain messages still visible and evidence needed by another report.
+     if((r.message_deleted||r.time<=now-86400000)&&!rows(ctx,'SELECT 1 FROM chat_reports WHERE message_id=? LIMIT 1',r.message_id).length){
+      ctx.storage.sql.exec('DELETE FROM chat_originals WHERE message_id=?',r.message_id);
+      ctx.storage.sql.exec('DELETE FROM chat_translations WHERE message_id=?',r.message_id);
+      ctx.storage.sql.exec('DELETE FROM chat_messages WHERE id=?',r.message_id);
+     }
+     ctx.storage.sql.exec('INSERT INTO chat_audit VALUES(?,?,?,?,?)',crypto.randomUUID(),p.id,m.action,r.id,now);
+    }else{
+     if(m.action==='delete')ctx.storage.sql.exec('UPDATE chat_messages SET deleted=1 WHERE id=?',r.message_id);
+     if(['muteHour','muteDay','banChat'].includes(m.action))ctx.storage.sql.exec('INSERT INTO chat_sanctions VALUES(?,?,?) ON CONFLICT(target) DO UPDATE SET until=excluded.until,reason=excluded.reason',r.author,m.action==='banChat'?Number.MAX_SAFE_INTEGER:now+(m.action==='muteHour'?3600000:86400000),r.reason);
+     if(m.action==='unmute')ctx.storage.sql.exec('DELETE FROM chat_sanctions WHERE target=?',r.author);
+     ctx.storage.sql.exec('UPDATE chat_reports SET status=? WHERE id=?',m.action,r.id);
+     ctx.storage.sql.exec('INSERT INTO chat_audit VALUES(?,?,?,?,?)',crypto.randomUUID(),p.id,m.action,r.author,now);
+    }
    });
    if(m.action==='delete')broadcast(ctx,{type:'chatDeleted',id:r.message_id});
   }
-  reply(ws,{type:'chatReports',reports:rows(ctx,'SELECT r.*,m.author,m.name,COALESCE(o.text,m.text) AS text,m.time FROM chat_reports r JOIN chat_messages m ON m.id=r.message_id LEFT JOIN chat_originals o ON o.message_id=m.id ORDER BY m.time DESC LIMIT 100')});return true;
+  const reports=rows(ctx,`SELECT r.*,m.author,m.name,COALESCE(o.text,m.text) AS text,m.time FROM chat_reports r
+   JOIN chat_messages m ON m.id=r.message_id LEFT JOIN chat_originals o ON o.message_id=m.id
+   WHERE (? IS NULL OR m.time<? OR (m.time=? AND r.id<?)) ORDER BY m.time DESC,r.id DESC LIMIT 101`,before?.time??null,before?.time??null,before?.time??null,before?.id??null);
+  const page=reports.slice(0,100),last=page.at(-1);
+  reply(ws,{type:'chatReports',reports:page,before,next:reports.length>100?{time:last.time,id:last.id}:null});return true;
  }
  if(m.type==='chatTranslate'){
   if(!CHAT_LANGUAGES.includes(m.language))return error('Idioma no compatible.');

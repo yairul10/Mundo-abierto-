@@ -1,4 +1,4 @@
-import {mountMapChat} from './map-chat.js?v=526';
+import {mountMapChat} from './map-chat.js?v=manualreports1';
 import {pvpAccountToken} from './pvp-account.js?v=435';
 import {isNativePlayGames,playGamesStatus} from './play-games-auth.js';
 const API='https://mundo-abierto-pvp.yairul17.workers.dev';
