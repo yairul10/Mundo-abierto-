@@ -20,20 +20,21 @@ const totalsSQL=`SELECT clan_id,COUNT(DISTINCT event_id) AS enemies,
  COUNT(DISTINCT CASE WHEN kind='colossusPro' THEN event_id END) AS colossus,
  COUNT(DISTINCT CASE WHEN kind IN ('granTitanPro','nexo') THEN event_id END) AS titan,
  COUNT(DISTINCT CASE WHEN kind='infernoPro' THEN event_id END) AS inferno
- FROM clan_mission_events WHERE realm=? AND week=? GROUP BY clan_id`;
+ FROM (SELECT clan_id,event_id,kind FROM clan_mission_events WHERE realm=? AND week=?
+  UNION ALL SELECT clan_id,event_id,kind FROM clan_retired_mission_events WHERE realm=? AND week=?) GROUP BY clan_id`;
 const scoreSQL=CLAN_MISSIONS.map(m=>`CASE WHEN COALESCE(t.${m.id},0)>=${m.goal} THEN ${m.points} ELSE 0 END`).join('+');
 export async function clanRanking(db,realm,now=Date.now()){
  const week=clanWeek(now),session=db.withSession?db.withSession('first-primary'):db;
  const result=await session.prepare(`SELECT c.id,c.name,c.tag,(${scoreSQL}+COALESCE(w.warPoints,0)) AS points,COALESCE(w.warPoints,0) AS warPoints,COALESCE(w.wins,0) AS warWins,COALESCE(t.enemies,0) AS kills
  FROM clans c LEFT JOIN (${totalsSQL}) t ON t.clan_id=c.id LEFT JOIN (SELECT clan_id,SUM(points) AS warPoints,COUNT(*) AS wins FROM clan_war_points WHERE realm=? AND week=? GROUP BY clan_id) w ON w.clan_id=c.id WHERE c.realm=?
- ORDER BY points DESC,kills DESC,c.created_at,c.id LIMIT 50`).bind(realm,week,realm,week,realm).all();
+ ORDER BY points DESC,kills DESC,c.created_at,c.id LIMIT 50`).bind(realm,week,realm,week,realm,week,realm).all();
  return {week,endsAt:week+WEEK_MS,ranking:result.results.map((r,i)=>({...r,position:i+1})),limit:50};
 }
 export async function clanMissions(db,realm,actor,now=Date.now()){
  const week=clanWeek(now),session=db.withSession?db.withSession('first-primary'):db;
  const [memberships,totals,contributions]=await session.batch([
   session.prepare('SELECT c.id,c.name,c.tag FROM clan_members m JOIN clans c ON c.realm=m.realm AND c.id=m.clan_id WHERE m.realm=? AND m.account_id=?').bind(realm,actor),
-  session.prepare(`SELECT t.* FROM (${totalsSQL}) t JOIN clan_members m ON m.clan_id=t.clan_id WHERE m.realm=? AND m.account_id=?`).bind(realm,week,realm,actor),
+  session.prepare(`SELECT t.* FROM (${totalsSQL}) t JOIN clan_members m ON m.clan_id=t.clan_id WHERE m.realm=? AND m.account_id=?`).bind(realm,week,realm,week,realm,actor),
   session.prepare(`SELECT e.account_id,COUNT(DISTINCT e.event_id) AS kills FROM clan_mission_events e
    JOIN clan_members m ON m.realm=e.realm AND m.clan_id=e.clan_id AND m.account_id=?
    WHERE e.realm=? AND e.week=? GROUP BY e.account_id ORDER BY kills DESC,e.account_id LIMIT 100`).bind(actor,realm,week)

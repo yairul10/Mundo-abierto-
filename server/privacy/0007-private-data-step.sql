@@ -14,7 +14,16 @@ BEGIN
  ) THEN RAISE(ABORT,'request_or_hold_missing') END;
  SELECT CASE WHEN EXISTS(SELECT 1 FROM clan_members WHERE account_id=NEW.account_id)
   OR EXISTS(SELECT 1 FROM clan_chat_messages WHERE author=NEW.account_id)
+  OR EXISTS(SELECT 1 FROM clan_mission_events WHERE account_id=NEW.account_id)
   THEN RAISE(ABORT,'clan_cleanup_incomplete') END;
+ -- Shared invitations, actions and receipts need a separate policy that does
+ -- not silently invalidate other players' data or retain identity by accident.
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM clan_requests WHERE account_id=NEW.account_id)
+  OR EXISTS(SELECT 1 FROM clan_invitations WHERE account_id=NEW.account_id OR invited_by=NEW.account_id)
+  OR EXISTS(SELECT 1 FROM clan_admin_actions WHERE actor_id=NEW.account_id OR target_id=NEW.account_id)
+  OR EXISTS(SELECT 1 FROM clan_creation_payments WHERE account_id=NEW.account_id)
+  OR EXISTS(SELECT 1 FROM clan_creation_receipts WHERE account_id=NEW.account_id)
+  THEN RAISE(ABORT,'shared_clan_data_requires_review') END;
  SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='gift_code_claim_retire')
   THEN RAISE(ABORT,'gift_retirement_missing') END;
 END;
