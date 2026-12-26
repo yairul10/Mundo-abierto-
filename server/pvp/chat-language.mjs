@@ -15,7 +15,8 @@ export async function translateChat(ctx,env,message,target){
  if(message.language===target)return message.text;
  const cached=ctx.storage.sql.exec('SELECT text FROM chat_translations WHERE message_id=? AND language=?',message.id,target).toArray()[0];if(cached)return cached.text;
  if(env.CHAT_TRANSLATION_ENABLED!=='true'||!env.AI)throw Error('translation_unavailable');
- let jobs=pending.get(ctx);if(!jobs){jobs=new Map();pending.set(ctx,jobs)}const key=message.id+':'+target;
+ // Multiple request wrappers can share one Durable Object storage instance.
+ let jobs=pending.get(ctx.storage);if(!jobs){jobs=new Map();pending.set(ctx.storage,jobs)}const key=message.id+':'+target;
  if(jobs.has(key))return waitTranslation(jobs.get(key));if(jobs.size>=2)throw Error('translation_busy');
  const day=new Date().toISOString().slice(0,10);
  // Persistent per-room cap bounds model invocations even after reconnect/restart.

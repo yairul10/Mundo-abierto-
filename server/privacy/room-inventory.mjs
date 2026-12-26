@@ -43,7 +43,9 @@ export async function inventoryRooms({namespaces,accountId,pilotId,listObjects,q
        const invalid=await queryObject(namespace,objectId,`SELECT COUNT(*) AS n FROM "${name}" WHERE NOT json_valid("${col}")`,[]);
        if(!Array.isArray(invalid)||invalid.length!==1||!Number.isSafeInteger(invalid[0].n)||invalid[0].n<0)throw Error('invalid_count');
        if(invalid[0].n){report.errors.push({namespace,objectId,table:name,stage:'invalid_json'});continue}
-       sql=`SELECT COUNT(*) AS n FROM "${name}" WHERE json_valid("${col}") AND EXISTS (SELECT 1 FROM json_tree("${col}") WHERE type='text' AND value IN (?,?))`;params=[accountId,pilotId];
+       // Identifiers can be JSON property names as well as values: for example,
+       // contribution and presence maps use the player ID as an object key.
+       sql=`SELECT COUNT(*) AS n FROM "${name}" WHERE json_valid("${col}") AND EXISTS (SELECT 1 FROM json_tree("${col}") WHERE (type='text' AND value IN (?,?)) OR (typeof(key)='text' AND key IN (?,?)))`;params=[accountId,pilotId,accountId,pilotId];
       }else{report.unclassified.push({namespace,objectId,table:name});continue}
       const rows=await queryObject(namespace,objectId,sql,params);
       if(!Array.isArray(rows)||rows.length!==1||!Number.isSafeInteger(rows[0].n)||rows[0].n<0)throw Error('invalid_count');

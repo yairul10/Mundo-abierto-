@@ -3,7 +3,7 @@ export const CHAT_RULES_VERSION=1;
 const initialized=new WeakSet();
 const rows=(ctx,q,...args)=>ctx.storage.sql.exec(q,...args).toArray();
 export function initChat(ctx){
- if(initialized.has(ctx))return;
+ if(initialized.has(ctx.storage))return;
  ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS chat_messages(id TEXT PRIMARY KEY,author TEXT NOT NULL,name TEXT NOT NULL,text TEXT NOT NULL,time INTEGER NOT NULL,deleted INTEGER NOT NULL DEFAULT 0)');
  ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS chat_reports(id TEXT PRIMARY KEY,reporter TEXT NOT NULL,message_id TEXT NOT NULL,reason TEXT NOT NULL,status TEXT NOT NULL DEFAULT \'open\',UNIQUE(reporter,message_id))');
  ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS chat_blocks(owner TEXT NOT NULL,target TEXT NOT NULL,PRIMARY KEY(owner,target))');
@@ -17,7 +17,7 @@ export function initChat(ctx){
  ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS chat_originals(message_id TEXT PRIMARY KEY,text TEXT NOT NULL,name TEXT NOT NULL)');
  ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS chat_translations(message_id TEXT NOT NULL,language TEXT NOT NULL,text TEXT NOT NULL,PRIMARY KEY(message_id,language))');
  ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS chat_translation_budget(day TEXT PRIMARY KEY,used INTEGER NOT NULL)');
- initialized.add(ctx);
+ initialized.add(ctx.storage);
 }
 const reply=(ws,data)=>ws.send(JSON.stringify(data));
 function broadcast(ctx,data,author){for(const peer of ctx.getWebSockets()){const id=peer.deserializeAttachment()?.id;if(!id)continue;if(author&&rows(ctx,'SELECT 1 FROM chat_blocks WHERE owner=? AND target=?',id,author).length)continue;try{reply(peer,data)}catch{}}}
