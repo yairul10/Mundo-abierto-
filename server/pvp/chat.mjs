@@ -42,6 +42,7 @@ export async function handleChat(ctx,env,ws,p,m){
    const r=rows(ctx,'SELECT r.*,m.author,m.name,m.time,m.deleted AS message_deleted,COALESCE(o.text,m.text) AS text FROM chat_reports r JOIN chat_messages m ON m.id=r.message_id LEFT JOIN chat_originals o ON o.message_id=m.id WHERE r.id=?',String(m.reportId||''))[0];
    if(!r)return error('Reporte no encontrado.');
    if(!['dismiss','delete','muteHour','muteDay','banChat','unmute','purgeReport'].includes(m.action))return error('Acción inválida.');
+   if(r.author.startsWith('deleted-message:')&&['muteHour','muteDay','banChat','unmute'].includes(m.action))return error('La cuenta fue eliminada.');
    ctx.storage.transactionSync(()=>{
     if(m.action==='purgeReport'){
      ctx.storage.sql.exec('DELETE FROM chat_reports WHERE id=?',r.id);
@@ -82,7 +83,7 @@ export async function handleChat(ctx,env,ws,p,m){
   reply(ws,{type:'chatHistory',messages:messages.map(m=>({...m,name:censorChat(m.name),text:censorChat(m.text)})),translationAvailable:env.CHAT_TRANSLATION_ENABLED==='true'&&!!env.AI,blocks:rows(ctx,'SELECT target FROM chat_blocks WHERE owner=?',p.id).map(r=>r.target)});return true;
  }
  if(m.type==='chatBlock'){
-  if(typeof m.target!=='string'||m.target.length>64||m.target===p.id)return error('Jugador inválido.');
+  if(typeof m.target!=='string'||m.target.length>64||m.target===p.id||m.target.startsWith('deleted-message:'))return error('Jugador inválido.');
   if(m.block===false)ctx.storage.sql.exec('DELETE FROM chat_blocks WHERE owner=? AND target=?',p.id,m.target);
   else{if(rows(ctx,'SELECT target FROM chat_blocks WHERE owner=?',p.id).length>=200)return error('Límite de bloqueos alcanzado.');ctx.storage.sql.exec('INSERT OR IGNORE INTO chat_blocks VALUES(?,?)',p.id,m.target)}
   reply(ws,{type:'chatBlocked',target:m.target,block:m.block!==false});return true;
@@ -114,4 +115,23 @@ export async function handleChat(ctx,env,ws,p,m){
   broadcast(ctx,{type:'chatMessage',message},p.id);return true;
  }
  return error('Acción de chat inválida.');
+}
+
+// Internal deletion step. Caller must hold the account and drain its chat actions first.
+// Pass the exact stored author identifier, not a client-supplied value.
+export function detachChatIdentity(ctx,authorId){
+ if(typeof authorId!=='string'||!(/^[a-f0-9]{24}$/i.test(authorId)||/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(authorId)))throw Error('invalid_chat_identity');
+ initChat(ctx);
+ return ctx.storage.transactionSync(()=>{
+  const messages=rows(ctx,'SELECT id FROM chat_messages WHERE author=?',authorId).length;
+  const reports=rows(ctx,'SELECT id FROM chat_reports WHERE reporter=?',authorId).length;
+  ctx.storage.sql.exec("UPDATE chat_originals SET name='Cuenta eliminada' WHERE message_id IN (SELECT id FROM chat_messages WHERE author=?)",authorId);
+  ctx.storage.sql.exec("UPDATE chat_messages SET name='Cuenta eliminada',author='deleted-message:'||id WHERE author=?",authorId);
+  ctx.storage.sql.exec("UPDATE chat_reports SET reporter='deleted-report:'||id WHERE reporter=?",authorId);
+  ctx.storage.sql.exec('DELETE FROM chat_blocks WHERE owner=? OR target=?',authorId,authorId);
+  ctx.storage.sql.exec('DELETE FROM chat_sanctions WHERE target=?',authorId);
+  ctx.storage.sql.exec("UPDATE chat_audit SET actor='Cuenta eliminada' WHERE actor=?",authorId);
+  ctx.storage.sql.exec("UPDATE chat_audit SET target='Cuenta eliminada' WHERE target=? AND action<>'purgeReport'",authorId);
+  return {messages,reports};
+ });
 }
