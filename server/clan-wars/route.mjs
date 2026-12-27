@@ -1,4 +1,4 @@
-import {verifiedPvpAccount} from '../pvp/account.mjs';
+import {verifiedPvpAccount,verifiedPilotName} from '../pvp/account.mjs';
 import {compatiblePvpClient} from '../pvp/client-version.mjs';
 import {testServerEnabled} from '../pvp/test-config.mjs';
 export const warCoordinator=(env,realm)=>env.LOBBIES.getByName('clan-war-'+(realm==='test'?'test':'normal'));
@@ -18,9 +18,9 @@ export async function warRoute(request,env){
   const coordinator=warCoordinator(env,realm);
   if(url.pathname==='/wars/join'){
    if(!compatiblePvpClient(raw,env))return {status:426,body:{error:'update_required'}};
-   const result=await coordinator.warTicket({...raw,accountId:actor.playerId,realm,testGuest:false});return {status:result.error?409:200,body:result};
+   const result=await coordinator.warTicket({...raw,accountId:actor.playerId,name:await verifiedPilotName(env,actor),realm,testGuest:false});return {status:result.error?409:200,body:result};
   }
   const action=url.pathname==='/wars/status'?(request.method==='POST'?'presence':'status'):raw.action;
-  const result=await coordinator.warRequest(actor.playerId,await warAdmin(actor.playerId,env),realm,{...raw,action});return {status:result.error?result.status||409:200,body:result};
+  const result=await coordinator.warRequest(actor.playerId,await warAdmin(actor.playerId,env),realm,{...raw,name:await verifiedPilotName(env,actor),action});return {status:result.error?result.status||409:200,body:result};
  }catch{return {status:503,body:{error:'war_unavailable'}}}
 }
