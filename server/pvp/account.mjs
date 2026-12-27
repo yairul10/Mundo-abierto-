@@ -34,3 +34,13 @@ export async function migrateGuestRewards(ctx,guestKey,destination){
   ctx.storage.sql.exec('UPDATE boss_rewards SET player_id=? WHERE player_id=? AND claimed=0',destination,legacy);
  });
 }
+
+// Resolve the public name from the verified account, never the join payload.
+export async function verifiedPilotName(env,account){
+ if(account.testGuest===true)return 'Invitado';
+ if(!account.playerId||!env.CLANS_DB)throw Error('identity_unavailable');
+ const db=typeof env.CLANS_DB.withSession==='function'?env.CLANS_DB.withSession('first-primary'):env.CLANS_DB;
+ const row=await db.prepare('SELECT display_name FROM players WHERE id=?').bind(account.playerId).first();
+ if(!row||typeof row.display_name!=='string'||!row.display_name.trim())throw Error('identity_unavailable');
+ return row.display_name.trim();
+}
