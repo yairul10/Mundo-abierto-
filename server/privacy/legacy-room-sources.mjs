@@ -1,9 +1,9 @@
 // Combine independent, partial read-only sources for account-review. PvP
 // directory candidates are not claims that the account used those rooms.
-export async function discoverLegacySources({accountId,discoverCoop,discoverPvp,discoverRanked=null}){
- if(!/^[a-f0-9-]{36}$/i.test(accountId||'')||typeof discoverCoop!=='function'||typeof discoverPvp!=='function'||(discoverRanked!==null&&typeof discoverRanked!=='function'))throw Error('invalid_legacy_sources');
+export async function discoverLegacySources({accountId,discoverCoop,discoverPvp,discoverRanked=null,discoverWar=null}){
+ if(!/^[a-f0-9-]{36}$/i.test(accountId||'')||typeof discoverCoop!=='function'||typeof discoverPvp!=='function'||(discoverRanked!==null&&typeof discoverRanked!=='function')||(discoverWar!==null&&typeof discoverWar!=='function'))throw Error('invalid_legacy_sources');
  const knownObjects=[],errors=[],seen=new Set();
- const sources=[['coop',discoverCoop],['pvp_candidates',discoverPvp]];if(discoverRanked)sources.push(['ranked',discoverRanked]);
+ const sources=[['coop',discoverCoop],['pvp_candidates',discoverPvp]];if(discoverRanked)sources.push(['ranked',discoverRanked]);if(discoverWar)sources.push(['war_candidates',discoverWar]);
  for(const [source,load] of sources){
   let result;
   try{
