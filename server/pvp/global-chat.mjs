@@ -1,4 +1,4 @@
-import {handleChat} from './chat.mjs';
+import {handleChat,detachChatIdentity} from './chat.mjs';
 import {verifiedPvpAccount} from './account.mjs';
 import {accountAvailable} from '../privacy/account-availability.mjs';
 const contexts=new WeakMap();
@@ -45,7 +45,7 @@ export async function globalChatRequest(ctx,env,p,message,handler=handleChat){
 }
 // Internal RPC only. A held account is blocked immediately while earlier
 // requests settle; other accounts continue normally. Failure is not success.
-export async function revokeHeldGlobalChat({ctx,db,accountId,timeoutMs=10000}){
+export async function revokeHeldGlobalChat({ctx,db,accountId,timeoutMs=10000,detachIdentity=false}){
  if(!ctx?.storage?.sql||!db||!uuid.test(accountId||'')||!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>30000)throw Error('invalid_chat_revocation');
  const state=contextState(ctx);if(state.revoking.has(accountId))throw Error('chat_revocation_busy');
  state.revoking.add(accountId);
@@ -59,6 +59,7 @@ export async function revokeHeldGlobalChat({ctx,db,accountId,timeoutMs=10000}){
   const exists=ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE type='table' AND name='global_chat_sessions'").toArray().length;
   const sessionsCleared=exists?ctx.storage.sql.exec('DELETE FROM global_chat_sessions WHERE id=?',accountId).rowsWritten:0;
   if(!Number.isSafeInteger(sessionsCleared)||sessionsCleared<0||sessionsCleared>1)throw Error('chat_revocation_failed');
+  if(detachIdentity===true)return {held:true,sessionsCleared,...detachChatIdentity(ctx,accountId)};
   return {held:true,sessionsCleared};
  }finally{state.revoking.delete(accountId)}
 }
