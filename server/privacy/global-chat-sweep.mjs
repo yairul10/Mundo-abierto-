@@ -31,3 +31,18 @@ export async function sweepHeldGlobalChat({db,accountId,targets,revoke}){
  report.passSucceeded=report.errors.length===0;
  return report;
 }
+
+// Separate destructive step: only the two fixed global chat objects, while held.
+export async function detachHeldGlobalChats({db,accountId,binding}){
+ const {targets}=createGlobalChatTargets(binding);
+ const counts={messages:0,reports:0};
+ const result=await sweepHeldGlobalChat({db,accountId,targets,revoke:async(id,account)=>{
+  const room=binding.get(binding.idFromString(id));
+  if(typeof room?.detachHeldGlobalChat!=='function')throw Error('chat_rpc_unavailable');
+  const value=await room.detachHeldGlobalChat(account);
+  if(value?.held!==true||!Number.isSafeInteger(value.sessionsCleared)||value.sessionsCleared<0||value.sessionsCleared>1||!['messages','reports'].every(k=>Number.isSafeInteger(value[k])&&value[k]>=0))throw Error('chat_detachment_failed');
+  counts.messages+=value.messages;counts.reports+=value.reports;
+  return value;
+ }});
+ return {...result,...counts,coverageVerified:false};
+}
