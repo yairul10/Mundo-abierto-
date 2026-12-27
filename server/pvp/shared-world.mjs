@@ -31,6 +31,7 @@ export class SharedWorld extends DurableObject {
  globalChat(p,message){return globalChatRequest(this.ctx,this.env,p,message)}
  async revokeHeldGlobalChat(accountId){return revokeHeldGlobalChat({ctx:this.ctx,db:this.env.CLANS_DB,accountId})}
  // Internal RPC only. Call after placing the account on hold and discovering this room.
+ async detachHeldGlobalChat(accountId){return revokeHeldGlobalChat({ctx:this.ctx,db:this.env.CLANS_DB,accountId,detachIdentity:true})}
  async revokeHeldAccount(accountId){return revokeHeldRoomSessions({db:this.env.CLANS_DB,accountId,world:this.worldLoad(),sockets:this.ctx.getWebSockets(),disconnect:ws=>this.worldDisconnect(ws),save:(world,force)=>this.worldSave(world,force)})}
  // Internal experimental RPC; a result is never proof that all rooms or
  // in-flight events have been discovered and settled.
