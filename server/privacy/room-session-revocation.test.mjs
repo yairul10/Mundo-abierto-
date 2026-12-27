@@ -31,3 +31,11 @@ test('un error al cerrar la conexión no se informa como éxito',async()=>{
  const f=fixture();f.sockets[0].close=()=>{throw Error('fixture')};
  await assert.rejects(revokeHeldRoomSessions(f),/room_disconnect_incomplete/);assert.equal(f.world.players[1].connected,true);
 });
+test('si falla el guardado, el reintento confirma en almacenamiento la revocación antes de informar éxito',async()=>{
+ const f=fixture();let stored=JSON.parse(JSON.stringify(f.world)),fail=true;
+ f.save=w=>{if(fail){fail=false;throw Error('write_failed')}stored=JSON.parse(JSON.stringify(w))};
+ await assert.rejects(revokeHeldRoomSessions(f),/write_failed/);
+ assert.equal(f.sockets[0].closed,false);assert.equal(stored.players[0].token,'one');
+ await revokeHeldRoomSessions(f);
+ assert.equal(stored.players[0].token,null);assert.equal(stored.players[1].token,'two');assert.equal(f.sockets[1].closed,false);
+});

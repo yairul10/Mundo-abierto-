@@ -8,8 +8,10 @@ export async function revokeHeldRoomSessions({db,accountId,world,sockets,disconn
  const ids=new Set(targets.map(p=>p.id));
  let ticketsInvalidated=0,socketsClosed=0;
  for(const p of targets)if(p.token){p.token=null;ticketsInvalidated++}
- // Invalidate tickets and checkpoint before any asynchronous disconnect work.
- if(ticketsInvalidated)save(world,true);
+ // Always checkpoint known targets, including when a previous save failed
+ // after clearing the in-memory ticket. A retry must not report success with
+ // the old ticket still present in persistent storage.
+ if(targets.length)save(world,true);
  const matching=[];let failures=0;
  for(const ws of sockets){
   let id;try{id=ws.deserializeAttachment()?.id}catch{continue}
