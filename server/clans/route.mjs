@@ -6,14 +6,16 @@ import {createClan,editClan} from './write.mjs';
 import {verifiedPvpAccount} from '../pvp/account.mjs';
 import {clanAccountState,searchClans,publicClan,clanBadges} from './store.mjs';
 // Names come from verified Google Play identities, never a client-supplied nickname.
-async function withPilotNames(db,body,hideMemberIds=false){
+export async function withPilotNames(db,body,hideMemberIds=false){
  const rows=[...(body.clan?.members||[]),...(body.pendingRequests||[]),...(body.outgoingInvitations||[]),...(body.messages||[]),...(body.contributors||[])];
- const ids=[...new Set(rows.map(row=>row.account_id||row.author).filter(Boolean))];
+ const ids=[...new Set(rows.map(row=>row.account_id||row.author).filter(id=>id&&id!=='deleted-account'))];
  if(ids.length){
-  const result=await db.prepare('SELECT id,display_name FROM players WHERE id IN ('+ids.map(()=>'?').join(',')+')').bind(...ids).all();
+  const session=typeof db.withSession==='function'?db.withSession('first-primary'):db;
+  const result=await session.prepare('SELECT id,display_name FROM players WHERE id IN ('+ids.map(()=>'?').join(',')+')').bind(...ids).all();
   const names=new Map(result.results.map(row=>[row.id,String(row.display_name||'').trim()]));
   for(const row of rows){const name=names.get(row.account_id||row.author);row.pilot=name||'Nombre no disponible';if(row.author)row.name=row.pilot;}
  }
+ for(const row of rows)if(row.author==='deleted-account'){row.pilot='Cuenta eliminada';row.name=row.pilot;}
  if(hideMemberIds)for(const row of body.clan?.members||[])delete row.account_id;
  return body;
 }
