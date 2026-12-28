@@ -10,7 +10,7 @@ import {compatiblePvpClient} from './client-version.mjs';
 import {initResults,persistResults,rankings,pilotRanks} from './pvp-results.mjs';
 import {requestRespawn,confirmRespawn} from './respawn.mjs';
 import {migrateGuestRewards} from './account.mjs';
-import {handleChat} from './chat.mjs';
+import {trackedRoomChat,detachHeldRoomChat} from '../privacy/room-chat-detachment.mjs';
 import {arenaEnemySnapshots} from './arena-enemies.mjs';
 import {bossSnapshot} from './cooperative-boss.mjs';
 import {equippedSkills,validSkills} from './skills.mjs';
@@ -32,6 +32,7 @@ export class SharedWorld extends DurableObject {
  async revokeHeldGlobalChat(accountId){return revokeHeldGlobalChat({ctx:this.ctx,db:this.env.CLANS_DB,accountId})}
  // Internal RPC only. Call after placing the account on hold and discovering this room.
  async detachHeldGlobalChat(accountId){return revokeHeldGlobalChat({ctx:this.ctx,db:this.env.CLANS_DB,accountId,detachIdentity:true})}
+ async detachHeldRoomChat(accountId){return detachHeldRoomChat({ctx:this.ctx,db:this.env.CLANS_DB,accountId,world:this.worldLoad(),sockets:this.ctx.getWebSockets(),disconnect:ws=>this.worldDisconnect(ws),save:(world,force)=>this.worldSave(world,force)})}
  async revokeHeldAccount(accountId){return revokeHeldRoomSessions({db:this.env.CLANS_DB,accountId,world:this.worldLoad(),sockets:this.ctx.getWebSockets(),disconnect:ws=>this.worldDisconnect(ws),save:(world,force)=>this.worldSave(world,force)})}
  // Internal experimental RPC; a result is never proof that all rooms or
  // in-flight events have been discovered and settled.
@@ -171,7 +172,7 @@ export class SharedWorld extends DurableObject {
   const now=Date.now(),a=ws.deserializeAttachment();if(!a?.world)return;
   if(now-a.windowStart>=1000){a.windowStart=now;a.count=0}if(++a.count>40){ws.close(1008,'rate limit');return}ws.serializeAttachment(a);
   let m;try{m=JSON.parse(message)}catch{return}if(!m||typeof m!=='object')return;
-  const s=this.worldLoad(),p=s.players.find(x=>x.id===a.id&&x.connected);if(!p)return;if(!compatiblePvpClient(p,this.env)){ws.close(1008,'update_required');return}if(!p.accountId||p.testGuest&&(p.realm!=='test'||this.env.TEST_GUEST_ACCESS!=='true')){ws.close(1008,'google_required');return}if(p.realm==='test'&&!testServerEnabled(this.env)){await this.worldDisconnect(ws);ws.close(1000,'test_closed');return}if(s.pvpMatch){p.lastSeen=now;if(await handleChat(this.ctx,this.env,ws,p,m))return;if(!p.connected||ws.readyState!==1)return;await pvpMessage(this,s,p,m,ws,now);return}p.adminShipAllowed=!p.testGuest&&String(this.env.CHAT_ADMIN_IDS||'').split(',').map(x=>x.trim()).includes(p.id);if(!p.adminShipAllowed&&p.profile.shipId==='adminpod'){equip(p,'aurora');reset(p,true)}p.lastSeen=now;if(await handleChat(this.ctx,this.env,ws,p,m))return;if(!p.connected||ws.readyState!==1)return;this.startSimulation(s);this.advanceRoom(s,now);
+  const s=this.worldLoad(),p=s.players.find(x=>x.id===a.id&&x.connected);if(!p)return;if(!compatiblePvpClient(p,this.env)){ws.close(1008,'update_required');return}if(!p.accountId||p.testGuest&&(p.realm!=='test'||this.env.TEST_GUEST_ACCESS!=='true')){ws.close(1008,'google_required');return}if(p.realm==='test'&&!testServerEnabled(this.env)){await this.worldDisconnect(ws);ws.close(1000,'test_closed');return}if(s.pvpMatch){p.lastSeen=now;if(await trackedRoomChat(this.ctx,this.env,ws,p,m))return;if(!p.connected||ws.readyState!==1)return;await pvpMessage(this,s,p,m,ws,now);return}p.adminShipAllowed=!p.testGuest&&String(this.env.CHAT_ADMIN_IDS||'').split(',').map(x=>x.trim()).includes(p.id);if(!p.adminShipAllowed&&p.profile.shipId==='adminpod'){equip(p,'aurora');reset(p,true)}p.lastSeen=now;if(await trackedRoomChat(this.ctx,this.env,ws,p,m))return;if(!p.connected||ws.readyState!==1)return;this.startSimulation(s);this.advanceRoom(s,now);
   if((p.death||p.exiting)&&!['respawn','respawnAck','rankings','bossRewardAck','ping','leave','autoProStatus'].includes(m.type))return;
   if(s.room&&['respawn','respawnAck','groupInvite','groupReply','groupLeave'].includes(m.type))return;
   if((s.cooperative===true||s.realm==='test')&&['invite','reply','surrender'].includes(m.type))return;
