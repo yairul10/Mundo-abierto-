@@ -41,10 +41,21 @@ export async function handleChat(ctx,env,ws,p,m){
   if(m.type==='chatModerate'){
    const r=rows(ctx,'SELECT r.*,m.author,m.name,m.time,m.deleted AS message_deleted,COALESCE(o.text,m.text) AS text FROM chat_reports r JOIN chat_messages m ON m.id=r.message_id LEFT JOIN chat_originals o ON o.message_id=m.id WHERE r.id=?',String(m.reportId||''))[0];
    if(!r)return error('Reporte no encontrado.');
-   if(!['dismiss','delete','muteHour','muteDay','banChat','unmute','purgeReport'].includes(m.action))return error('Acción inválida.');
+   if(!['dismiss','delete','muteHour','muteDay','banChat','unmute','purgeReport','privacyRedactMessage','privacyRedactReason'].includes(m.action))return error('Acción inválida.');
    if(r.author.startsWith('deleted-message:')&&['muteHour','muteDay','banChat','unmute'].includes(m.action))return error('La cuenta fue eliminada.');
    ctx.storage.transactionSync(()=>{
-    if(m.action==='purgeReport'){
+    if(m.action==='privacyRedactMessage'||m.action==='privacyRedactReason'){
+     const replacement='Contenido retirado por privacidad';
+     if(m.action==='privacyRedactMessage'){
+      ctx.storage.sql.exec('UPDATE chat_messages SET text=?,deleted=1 WHERE id=?',replacement,r.message_id);
+      ctx.storage.sql.exec('UPDATE chat_originals SET text=? WHERE message_id=?',replacement,r.message_id);
+      ctx.storage.sql.exec('DELETE FROM chat_translations WHERE message_id=?',r.message_id);
+     }else{
+      ctx.storage.sql.exec('UPDATE chat_reports SET reason=? WHERE id=?',replacement,r.id);
+      ctx.storage.sql.exec('UPDATE chat_sanctions SET reason=? WHERE target=? AND reason=?',replacement,r.author,r.reason);
+     }
+     ctx.storage.sql.exec('INSERT INTO chat_audit VALUES(?,?,?,?,?)',crypto.randomUUID(),p.id,m.action,r.id,now);
+    }else if(m.action==='purgeReport'){
      ctx.storage.sql.exec('DELETE FROM chat_reports WHERE id=?',r.id);
      // Retain messages still visible and evidence needed by another report.
      if((r.message_deleted||r.time<=now-86400000)&&!rows(ctx,'SELECT 1 FROM chat_reports WHERE message_id=? LIMIT 1',r.message_id).length){
@@ -61,7 +72,7 @@ export async function handleChat(ctx,env,ws,p,m){
      ctx.storage.sql.exec('INSERT INTO chat_audit VALUES(?,?,?,?,?)',crypto.randomUUID(),p.id,m.action,r.author,now);
     }
    });
-   if(m.action==='delete')broadcast(ctx,{type:'chatDeleted',id:r.message_id});
+   if(m.action==='delete'||m.action==='privacyRedactMessage')broadcast(ctx,{type:'chatDeleted',id:r.message_id});
   }
   const reports=rows(ctx,`SELECT r.*,m.author,m.name,COALESCE(o.text,m.text) AS text,m.time FROM chat_reports r
    JOIN chat_messages m ON m.id=r.message_id LEFT JOIN chat_originals o ON o.message_id=m.id
