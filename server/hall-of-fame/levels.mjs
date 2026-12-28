@@ -4,7 +4,7 @@ export async function levelRanking(db,actor,realm='normal'){
  if(realm!=='normal')return {available:false,ranking:[],mine:null,limit:100};
  const session=db.withSession?db.withSession('first-primary'):db;
  const result=await session.prepare(`WITH saves AS (
- SELECT p.id AS account_id,COALESCE(NULLIF(trim(p.display_name),''),'Piloto') AS name,
+ SELECT p.id AS account_id,COALESCE(NULLIF(trim(p.display_name),''),'Nombre no disponible') AS name,
  CASE WHEN json_valid(s.payload) THEN s.payload ELSE '{}' END AS document
  FROM player_saves s JOIN players p ON p.id=s.player_id
  ),valid AS (
