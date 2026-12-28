@@ -1,4 +1,4 @@
-import {verifiedPvpAccount} from '../pvp/account.mjs';
+import {verifiedPvpAccount,verifiedPilotName} from '../pvp/account.mjs';
 import {pvpRoomName} from '../pvp/pvp-teams.mjs';
 import {compatiblePvpClient} from '../pvp/client-version.mjs';
 export const rankedCoordinator=(env,realm)=>env.LOBBIES.getByName('ranked-directory-'+realm);
@@ -9,7 +9,7 @@ export async function rankedRoute(request,env,raw){
  if(!(await env.API_LIMIT.limit({key:'ranked:'+actor.playerId})).success)return {status:429,body:{error:'rate_limit'}};
  if(!env.CLANS_DB)return {status:503,body:{error:'ranked_unavailable'}};
  try{
- const name=(await env.CLANS_DB.prepare('SELECT display_name FROM players WHERE id=?').bind(actor.playerId).first())?.display_name||'Piloto';
+ const name=await verifiedPilotName(env,actor);
  const coordinator=rankedCoordinator(env,realm),path=new URL(request.url).pathname;
  if(path==='/ranked/join'){
   if(!compatiblePvpClient(raw,env))return {status:426,body:{error:'update_required'}};
