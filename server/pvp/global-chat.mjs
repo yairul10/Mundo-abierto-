@@ -1,5 +1,5 @@
 import {handleChat,detachChatIdentity} from './chat.mjs';
-import {verifiedPvpAccount} from './account.mjs';
+import {verifiedPvpAccount,verifiedPilotName} from './account.mjs';
 import {accountAvailable} from '../privacy/account-availability.mjs';
 const contexts=new WeakMap();
 function contextState(ctx){
@@ -19,8 +19,9 @@ export async function globalChatRoute(request,env,body){
  if(actor.testGuest)return {status:403,body:{error:'google_required'}};
  if(!body.message||typeof body.message.type!=='string'||!body.message.type.startsWith('chat'))return {status:400,body:{error:'invalid_chat_action'}};
  if(!env.CLANS_DB)return {status:503,body:{error:'chat_unavailable'}};
- const profile=await env.CLANS_DB.prepare('SELECT display_name FROM players WHERE id=?').bind(actor.playerId).first();
- const result=await env.ROOMS.getByName('global-chat-'+realm).globalChat({id:actor.playerId,name:profile?.display_name||'Piloto'},body.message);
+ let name;
+ try{name=await verifiedPilotName(env,actor)}catch{return {status:503,body:{error:'identity_unavailable'}}}
+ const result=await env.ROOMS.getByName('global-chat-'+realm).globalChat({id:actor.playerId,name},body.message);
  return {status:200,body:{pilotId:actor.playerId,events:result}};
 }
 export async function globalChatRequest(ctx,env,p,message,handler=handleChat){
