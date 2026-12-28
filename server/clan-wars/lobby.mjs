@@ -44,11 +44,17 @@ export class ClanWarLobby extends CoopLobby{
  async warRequest(actor,admin,realm,raw){try{return await this.warCommand(actor,admin,realm,raw)}catch(error){return {error:error.code||'war_unavailable',status:error.status||503}}}
  async reservation(actor){const e=this.event();return !!e&&e.phase==='countdown'&&e.teams.some(t=>t.roster.includes(actor))}
  async warTicket(body){const e=this.event(),assignment=warAssignment(e,body.accountId);if(e?.phase!=='active'||body.eventId!==e.id||!assignment) return {error:'war_not_assigned'};const ticket=await this.env.ROOMS.getByName(pvpRoomName(e.realm,assignment.code,e.mode)).enter({...body,pvpRoom:undefined,coopRoom:undefined});return {...ticket,arena:{code:assignment.code,mode:e.mode},war:{eventId:e.id}}}
- hallRanking(actor){
+ async hallRanking(actor){
   initMatchmaking(this.ctx);
   const rows=this.ctx.storage.sql.exec('SELECT account_id,name,points,wins,matches FROM arena_points WHERE points>0 ORDER BY points DESC,account_id LIMIT 100').toArray();
   const mine=score(this.ctx,actor);
-  return {ranking:rows.map((row,i)=>({name:row.name,points:row.points,wins:row.wins,matches:row.matches,position:i+1,own:row.account_id===actor})),mine:{name:mine.name||'',points:mine.points,wins:mine.wins,matches:mine.matches,position:mine.position},limit:100};
+  const ids=[...new Set([...rows.map(row=>row.account_id),...(mine.account_id?[mine.account_id]:[])])];
+  const names=new Map();
+  const db=this.env.CLANS_DB;
+  const session=typeof db.withSession==='function'?db.withSession('first-primary'):db;
+  for(let i=0;i<ids.length;i+=90){const batch=ids.slice(i,i+90);const result=await session.prepare('SELECT id,display_name FROM players WHERE id IN ('+batch.map(()=>'?').join(',')+')').bind(...batch).all();for(const row of result.results)names.set(row.id,String(row.display_name||'').trim());}
+  const name=id=>names.get(id)||'Nombre no disponible';
+  return {ranking:rows.map((row,i)=>({name:name(row.account_id),points:row.points,wins:row.wins,matches:row.matches,position:i+1,own:row.account_id===actor})),mine:{name:mine.account_id?name(mine.account_id):'',points:mine.points,wins:mine.wins,matches:mine.matches,position:mine.position},limit:100};
  }
  rankedRanks(accounts){initMatchmaking(this.ctx);return Object.fromEntries(accounts.slice(0,24).map(id=>[id,score(this.ctx,id)]))}
  rankedCommand(actor,name,realm,raw){const run=()=>matchmakingCommand(this,actor,name,realm,raw);const pending=(this.rankedWork||Promise.resolve()).then(run,run);this.rankedWork=pending.catch(()=>{});return pending}
