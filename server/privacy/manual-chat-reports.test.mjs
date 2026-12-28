@@ -73,3 +73,14 @@ test('permite consultar todos los reportes aun con mÃ¡s de cien y conserva la pÃ
  await handleChat(f.ctx,f.env,f.ws,{id:'admin'},{type:'chatAdminList',before:{time:'malformed',id:'x'}});
  assert.equal(f.output.at(-1).type,'chatError');
 });
+
+test('privacy redaction prevents an in-flight translation from restoring text',async()=>{
+ const f=fixture();const {translateChat}=await import('../pvp/chat-language.mjs');
+ let finish,start;const waiting=new Promise(r=>finish=r),began=new Promise(r=>start=r);
+ const env={CHAT_TRANSLATION_ENABLED:'true',AI:{async run(){start();await waiting;return {translated_text:'private text'}}}};
+ const job=translateChat(f.ctx,env,{id:'visible',language:'es',text:'visible'},'fr');
+ const rejected=assert.rejects(job,/message_unavailable/);
+ await began;await moderate(f,'r3','privacyRedactMessage');finish();await rejected;
+ assert.equal(f.db.prepare("SELECT COUNT(*) n FROM chat_translations WHERE message_id='visible'").get().n,0);
+ assert.equal(f.db.prepare("SELECT COUNT(*) n FROM chat_reports WHERE id='r3'").get().n,1);
+});
