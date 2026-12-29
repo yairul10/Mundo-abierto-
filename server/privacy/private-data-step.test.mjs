@@ -12,6 +12,7 @@ import {preserveClanSharedRecords} from './clan-shared-step.mjs';
 import {startWebDeletionVerification,completeWebDeletionVerification} from './web-google-flow.mjs';
 import {drainKnownClanOutbox} from './clan-outbox-step.mjs';
 import {revokeHeldRoomSessions} from './room-session-revocation.mjs';
+import {sweepHeldRoomSessions} from './room-session-sweep.mjs';
 import {detachAccountChats} from './chat-detachment-sweep.mjs';
 import {detachHeldRoomChat} from './room-chat-detachment.mjs';
 import {revokeHeldGlobalChat} from '../pvp/global-chat.mjs';
@@ -171,14 +172,24 @@ test('sala conocida: cierra A, guarda su misión, transfiere el clan y conserva 
  }
  const world={players:[{id:'pilot-a',accountId:id(1),token:'ticket-a'},{id:'pilot-b',accountId:id(2),token:'ticket-b'}]};
  const sockets=world.players.map(p=>({id:p.id,closed:false,deserializeAttachment(){return {id:this.id}},close(){this.closed=true}}));
- const revoke=()=>revokeHeldRoomSessions({db,accountId:id(1),world,sockets,save(){},async disconnect(){}});
+ let failSave=true,savedTicket='ticket-a',drainCalls=0;
+ const revoke=()=>revokeHeldRoomSessions({db,accountId:id(1),world,sockets,save(){if(failSave)throw Error('test_save_failure');savedTicket=world.players[0].token},async disconnect(){}});
  const drain=()=>drainKnownClanOutbox({ctx,db,accountId:id(1)});
- const first=await revoke();assert.equal(first.ticketsInvalidated,1);assert.equal(first.socketsClosed,1);
+ const roomId='3'.repeat(64);
+ const sweep=()=>sweepHeldRoomSessions({db,accountId:id(1),pilotId:'a'.repeat(24),namespaces:['rooms'],
+  listObjects:async()=>({objects:[{id:roomId,hasStoredData:true}],cursor:null}),
+  queryObject:async(_ns,_id,q,args)=>room.prepare(q).all(...args).map(row=>({...row})),
+  revokeRoom:revoke,drainRoom:async()=>{drainCalls++;return drain()}});
+ const failure=await sweep();assert.equal(failure.passSucceeded,false);assert.equal(failure.errors[0].stage,'revoke');
+ assert.equal(drainCalls,0);assert.equal(savedTicket,'ticket-a');assert.equal(sockets[0].closed,false);
+ assert.ok(room.prepare("SELECT 1 FROM clan_mission_outbox WHERE id='a'").get());
+ assert.ok(sql.prepare('SELECT 1 FROM player_saves WHERE player_id=?').get(id(1)));
+ failSave=false;const first=await sweep();assert.equal(first.passSucceeded,true);assert.equal(first.socketsClosed,1);
+ assert.equal(first.missions.saved,1);assert.equal(savedTicket,null);assert.equal(drainCalls,1);
  assert.equal(world.players[1].token,'ticket-b');assert.equal(sockets[1].closed,false);
- const drained=await drain();assert.equal(drained.saved,1);assert.equal(drained.pending,0);assert.equal(drained.unclassified,0);
  assert.ok(room.prepare("SELECT 1 FROM clan_mission_outbox WHERE id='b'").get());
  assert.equal((await drain()).saved,0);
- const globalIds=['1'.repeat(64),'2'.repeat(64)],roomId='3'.repeat(64);
+ const globalIds=['1'.repeat(64),'2'.repeat(64)];
  const binding={idFromName:name=>name.endsWith('-test')?globalIds[1]:globalIds[0],idFromString:x=>x,get:objectId=>{
   if(objectId===roomId)return {detachHeldRoomChat:accountId=>detachHeldRoomChat({ctx,db,accountId,world,sockets,save(){},async disconnect(){}})};
   const index=globalIds.indexOf(objectId);if(index<0)throw Error('unknown_test_object');
