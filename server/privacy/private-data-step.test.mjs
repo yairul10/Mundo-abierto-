@@ -10,6 +10,8 @@ import {preserveClanInvitations} from './clan-invitation-step.mjs';
 import {clanMembership} from '../clans/membership.mjs';
 import {preserveClanSharedRecords} from './clan-shared-step.mjs';
 import {startWebDeletionVerification,completeWebDeletionVerification} from './web-google-flow.mjs';
+import {drainKnownClanOutbox} from './clan-outbox-step.mjs';
+import {revokeHeldRoomSessions} from './room-session-revocation.mjs';
 
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const owned=['gift_code_claims','gift_code_attempts','auto_pro_usage','auto_pro_balances','account_ship_grants','player_backup_tests','player_light_backup_tests','level_history','save_audit','player_saves'];
@@ -140,5 +142,41 @@ test('si falla cualquier borrado o falta el contador de regalos no deja cambios 
  sql.exec('DROP TRIGGER fail_private_save; DROP TRIGGER gift_code_claim_retire');
  await assert.rejects(removePrivateDataStep(db,id(1),id(11)),/gift_retirement_missing/);
  assert.equal(sql.prepare('SELECT COUNT(*) n FROM privacy_private_data_commands').get().n,0);
+});
+
+test('sala conocida: cierra A, guarda su misión, transfiere el clan y conserva a B',async()=>{
+ const {sql,db}=fixture();
+ db.batch=async statements=>Promise.all(statements.map(s=>s.run()));
+ sql.prepare("INSERT INTO clans(realm,id,name,name_key,tag,created_at) VALUES('normal','one','Test Clan','test clan','TEST',1)").run();
+ sql.prepare("INSERT INTO clan_members VALUES('normal',?,'one','leader',1),('normal',?,'one','officer',2)").run(id(1),id(2));
+ sql.prepare('INSERT INTO privacy_account_holds VALUES(?,?)').run(id(1),1);
+ const room=new DatabaseSync(':memory:');room.exec('CREATE TABLE clan_mission_outbox(id TEXT PRIMARY KEY,event TEXT NOT NULL)');
+ const event=(n,account)=>JSON.stringify({realm:'normal',accountId:account,eventId:id(n),kind:'nexo',time:1000});
+ room.prepare('INSERT INTO clan_mission_outbox VALUES(?,?),(?,?)').run('a',event(20,id(1)),'b',event(21,id(2)));
+ const otherSave=sql.prepare('SELECT payload,revision FROM player_saves WHERE player_id=?').get(id(2));
+ const ctx={storage:{sql:{exec(q,...a){const stmt=room.prepare(q);if(stmt.columns().length){const rows=stmt.all(...a);return {toArray:()=>rows,rowsWritten:0}}const r=stmt.run(...a);return {toArray:()=>[],rowsWritten:r.changes}}}}};
+ const world={players:[{id:'pilot-a',accountId:id(1),token:'ticket-a'},{id:'pilot-b',accountId:id(2),token:'ticket-b'}]};
+ const sockets=world.players.map(p=>({id:p.id,closed:false,deserializeAttachment(){return {id:this.id}},close(){this.closed=true}}));
+ const revoke=()=>revokeHeldRoomSessions({db,accountId:id(1),world,sockets,save(){},async disconnect(){}});
+ const drain=()=>drainKnownClanOutbox({ctx,db,accountId:id(1)});
+ const first=await revoke();assert.equal(first.ticketsInvalidated,1);assert.equal(first.socketsClosed,1);
+ assert.equal(world.players[1].token,'ticket-b');assert.equal(sockets[1].closed,false);
+ const drained=await drain();assert.equal(drained.saved,1);assert.equal(drained.pending,0);assert.equal(drained.unclassified,0);
+ assert.ok(room.prepare("SELECT 1 FROM clan_mission_outbox WHERE id='b'").get());
+ assert.equal((await drain()).saved,0);
+ await preserveClanInvitations(db,id(1),id(11));await removeClanMembership(db,'normal',id(1));
+ await unlinkClanChatAuthor(db,id(1));await preserveClanMissionTotals(db,id(1),id(11));
+ await preserveClanSharedRecords(db,id(1),id(11));await removePrivateDataStep(db,id(1),id(11));
+ assert.equal(sql.prepare('SELECT role FROM clan_members WHERE account_id=?').get(id(2)).role,'leader');
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM clan_retired_mission_events WHERE event_id=?').get(id(20)).n,1);
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM player_saves WHERE player_id=?').get(id(1)).n,0);
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM player_saves WHERE player_id=?').get(id(2)).n,1);
+ assert.deepEqual(sql.prepare('SELECT payload,revision FROM player_saves WHERE player_id=?').get(id(2)),otherSave);
+ assert.ok(sql.prepare('SELECT 1 FROM gift_code_claims WHERE player_id=?').get(id(2)));
+ assert.ok(sql.prepare('SELECT 1 FROM account_ship_grants WHERE player_id=?').get(id(2)));
+ assert.ok(sql.prepare('SELECT 1 FROM player_identities WHERE player_id=?').get(id(1)));
+ await preserveClanMissionTotals(db,id(1),id(11));await removePrivateDataStep(db,id(1),id(11));
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM clan_retired_mission_events WHERE event_id=?').get(id(20)).n,1);
+ room.close();sql.close();
 });
 
