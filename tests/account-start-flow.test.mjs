@@ -2,7 +2,7 @@ import test from 'node:test';import assert from 'node:assert/strict';
 import {startAccount,startCloudSync} from '../js/account-start.js';
 import {createCloudSave} from '../js/cloud-save-client.js';
 import {WORKING_SAVE,ensureProfiles,checkpointProfile,activeProfile,playProfile,profileKey,switchProfile} from '../js/account-storage.js';
-class Storage{map=new Map();getItem(k){return this.map.get(k)??null}setItem(k,v){this.map.set(k,String(v))}removeItem(k){this.map.delete(k)}}
+class Storage{map=new Map();get length(){return this.map.size}key(i){return [...this.map.keys()][i]??null}getItem(k){return this.map.get(k)??null}setItem(k,v){this.map.set(k,String(v))}removeItem(k){this.map.delete(k)}}
 const progress=level=>({name:'Pilot',level,xp:level,gold:level,ownedShips:{aurora:true,azote:level>100},shipId:level>100?'azote':'aurora',loot:{},quests:{},maxHp:100,maxEnergy:100,attack:10,defense:5,speed:220});
 let native,requests,puts,dialogs,remote;
 function setup({pvp=false,online=true}={}){
@@ -33,3 +33,17 @@ test('restoring a lower-level cloud copy requires a second explicit choice and c
  setup();ensureProfiles(localStorage);switchProfile(localStorage,playProfile('a'));localStorage.setItem(WORKING_SAVE,JSON.stringify(progress(180)));checkpointProfile(localStorage);localStorage.setItem('cosmosLegacy.accountChoice.v1','google');
  const boot=startAccount({mode:'normal'});await choose('Restaurar la copia de la nube');await choose('Conservar el progreso de este dispositivo');const client=await boot;assert.equal(client.active,true);assert.equal(JSON.parse(localStorage.getItem(WORKING_SAVE)).level,180);assert.equal(puts,0);assert.equal(localStorage.getItem('cosmosLegacy.beforeCloudRestore.v1'),null);
 });
+
+test('permite borrar solo una copia local inactiva después de elegirla y confirmarla',async()=>{
+ setup();ensureProfiles(localStorage);const old=playProfile('old'),current=playProfile('new');
+ switchProfile(localStorage,old,{meta:{displayName:'Piloto anterior'}});localStorage.setItem(WORKING_SAVE,JSON.stringify(progress(42)));checkpointProfile(localStorage);
+ switchProfile(localStorage,current,{meta:{displayName:'Piloto actual'}});localStorage.setItem(WORKING_SAVE,JSON.stringify(progress(1)));checkpointProfile(localStorage);
+ localStorage.setItem('cosmosLegacy.accountChoice.v1','guest');await startAccount({mode:'normal'});
+ const run=()=>document.getElementById('accountSettingsBtn').onclick();
+ let action=run();await choose('Eliminar una copia local inactiva');await choose('Piloto anterior · Nivel 42 · XP 42 · 42 créditos · ID play:old');await choose('Cancelar');await action;
+ assert.notEqual(localStorage.getItem(profileKey(old)),null);
+ action=run();await choose('Eliminar una copia local inactiva');await choose('Piloto anterior · Nivel 42 · XP 42 · 42 créditos · ID play:old');await choose('Eliminar copia local');await choose('Cerrar');await action;
+ assert.equal(localStorage.getItem(profileKey(old)),null);assert.equal(activeProfile(localStorage),current);
+ assert.equal(JSON.parse(localStorage.getItem(WORKING_SAVE)).level,1);assert.equal(JSON.parse(localStorage.getItem(profileKey(current))).level,1);assert.equal(puts,0);
+});
+

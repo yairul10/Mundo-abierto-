@@ -5,7 +5,8 @@ import {cloudSafetyCopy,restoreCloudSafetyCopy} from '../js/cloud-safety-copy.js
 import {WORKING_SAVE,ensureProfiles,activeProfile,playProfile,profileKey,checkpointProfile,switchProfile,setProfileMeta} from '../js/account-storage.js';
 import {DatabaseSync} from 'node:sqlite';
 import worker from '../server/cloud-save/play-games-identity-worker.mjs';
-class Storage{map=new Map();getItem(k){return this.map.get(k)??null}setItem(k,v){this.map.set(k,String(v))}removeItem(k){this.map.delete(k)}}
+import {cleanupInactivePlayProfile} from '../js/local-account-cleanup.js';
+class Storage{map=new Map();get length(){return this.map.size}key(i){return [...this.map.keys()][i]??null}getItem(k){return this.map.get(k)??null}setItem(k,v){this.map.set(k,String(v))}removeItem(k){this.map.delete(k)}}
 const oldId='00000000-0000-4000-8000-000000000001',newId='00000000-0000-4000-8000-000000000002';
 const save=level=>({name:'Piloto',level,xp:0,gold:100,quests:{},maxHp:100,maxEnergy:100,attack:10,defense:5,speed:220});
 test('una cuenta nueva con el mismo Google no sube automáticamente la partida de la cuenta anterior',async()=>{
@@ -69,6 +70,15 @@ test('cliente y servidor: tras una eliminación simulada la partida anterior no 
   assert.equal(JSON.parse(sql.prepare('SELECT payload FROM player_saves WHERE player_id=?').get(replacement).payload).level,1);
   assert.equal(sql.prepare('SELECT payload FROM player_saves WHERE player_id=?').get(other).payload,otherRaw);
   assert.equal(JSON.parse(storage.getItem(profileKey(old))).level,43);
+  storage.setItem(profileKey(old)+'.beforeCloudRestore',JSON.stringify({owner:old,raw:oldRaw}));
+  storage.setItem('cosmosLegacy.beforeCloudRestore.v1',JSON.stringify({owner:old,raw:oldRaw}));
+  storage.setItem(profileKey(playProfile(other)),otherRaw);
+  const localResult=cleanupInactivePlayProfile(storage,old);assert.equal(localResult.needsReview,false);
+  assert.equal(storage.getItem(profileKey(old)),null);assert.equal(storage.getItem(profileKey(old)+'.beforeCloudRestore'),null);
+  assert.equal(storage.getItem('cosmosLegacy.beforeCloudRestore.v1'),null);assert.equal(storage.getItem(profileKey(playProfile(other))),otherRaw);
+  ensureProfiles(storage);assert.equal(activeProfile(storage),playProfile(replacement));assert.equal(JSON.parse(storage.getItem(WORKING_SAVE)).level,1);
+  assert.equal((await newClient.sync()).status,'unchanged');assert.equal(storage.getItem(profileKey(old)),null);
  }finally{globalThis.localStorage=previous.localStorage;globalThis.fetch=previous.fetch;globalThis.Capacitor=previous.Capacitor;sql.close()}
 });
+
 

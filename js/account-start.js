@@ -2,6 +2,7 @@ import {cloudSafetyCopy,restoreCloudSafetyCopy} from './cloud-safety-copy.js?v=4
 import {createCloudSave} from './cloud-save-client.js?v=privacy1';
 import {isNativePlayGames,playGamesStatus} from './play-games-auth.js';
 import {WORKING_SAVE,activeProfile,ensureProfiles,checkpointProfile,playProfile,profileKey,profileMeta,setProfileMeta,switchProfile,bindGuestProfile,guestProfile,newGuestProfile,storedProgress} from './account-storage.js?v=344';
+import {cleanupInactivePlayProfile,inactivePlayProfiles} from './local-account-cleanup.js?v=privacy1';
 const CHOICE='cosmosLegacy.accountChoice.v1',FORCE='cosmosLegacy.forceAccountChoice.v2';
 const API='https://cosmos-legacy-lite-test.yairul17.workers.dev',CLIENT='430904114567-2s03dmhrv4o4lfp73qal65kseu837035.apps.googleusercontent.com';
 const readChoice=()=>localStorage.getItem(CHOICE);
@@ -79,9 +80,20 @@ function mountAccountSettings(client){
  const panel=document.getElementById('characterPanel'),anchor=document.getElementById('saveBtn');if(!panel||!anchor||document.getElementById('accountSettingsBtn'))return;
  const owner=activeProfile(localStorage),meta=profileMeta(localStorage,owner),status=document.createElement('p');status.id='cloudSaveStatus';status.setAttribute('role','status');status.textContent=window.COSMOS_CLOUD_STATUS||(owner.startsWith('play:')?'Cuenta: '+meta.displayName+' · respaldo pendiente':'Invitado · guardado solo en este dispositivo');panel.insertBefore(status,anchor);
  const button=document.createElement('button');button.id='accountSettingsBtn';button.type='button';button.textContent='Cuenta y guardado en la nube';button.onclick=async()=>{
-  const current=activeProfile(localStorage),label=profileMeta(localStorage,current).displayName||'Invitado',safety=cloudSafetyCopy(localStorage,current);const choice=await ask({title:'Cuenta y guardado',text:'Partida activa: '+label+'\n'+status.textContent+'\nPara cambiar el perfil de Google, elígelo en los ajustes de Play Juegos y vuelve a abrir el juego.',options:[['change','Elegir cuenta o vincular a Google'],['export','Descargar respaldo local'],...(client?[['privacy','Solicitar eliminación de datos']]:[]),...(safety?[['recover','Recuperar copia anterior a restaurar la nube']]:[]),...(localStorage.getItem('cosmosLegacy.unassignedProgress.v2')?[['legacy','Descargar respaldo anterior a la separación']]:[]),['guest','Abrir invitado guardado'],['new','Empezar un invitado nuevo'],['cancel','Cerrar']]});
+  const current=activeProfile(localStorage),label=profileMeta(localStorage,current).displayName||'Invitado',safety=cloudSafetyCopy(localStorage,current);const choice=await ask({title:'Cuenta y guardado',text:'Partida activa: '+label+'\n'+status.textContent+'\nPara cambiar el perfil de Google, elígelo en los ajustes de Play Juegos y vuelve a abrir el juego.',options:[['change','Elegir cuenta o vincular a Google'],['export','Descargar respaldo local'],...(client?[['privacy','Solicitar eliminación de datos']]:[]),...(inactivePlayProfiles(localStorage).length?[['cleanup','Eliminar una copia local inactiva']]:[]),...(safety?[['recover','Recuperar copia anterior a restaurar la nube']]:[]),...(localStorage.getItem('cosmosLegacy.unassignedProgress.v2')?[['legacy','Descargar respaldo anterior a la separación']]:[]),['guest','Abrir invitado guardado'],['new','Empezar un invitado nuevo'],['cancel','Cerrar']]});
   try{
    if(choice==='change')reloadAccountChoice();
+   if(choice==='cleanup'){
+    const profiles=inactivePlayProfiles(localStorage);if(!profiles.length)throw Error('Ya no hay copias inactivas para elegir.');
+    const selected=await ask({title:'Eliminar copia local inactiva',text:'Elige la cuenta cuya copia quieres quitar de este dispositivo. La partida activa no se puede seleccionar.',options:[...profiles.map(p=>[p.owner,p.displayName+' · '+summary(storedProgress(localStorage,p.owner))+' · ID '+p.owner.slice(-8)]),['cancel','Volver']]});
+    const target=profiles.find(p=>p.owner===selected);if(target){
+     const confirm=await ask({title:'Confirmar eliminación local',text:'Se eliminará de este dispositivo la copia local de '+target.displayName+' (ID '+target.owner.slice(-8)+') y sus respaldos identificados. Si no tienes otra copia, perderás ese progreso. Esta acción no elimina la cuenta ni sus datos en la nube.',options:[['delete','Eliminar copia local'],['cancel','Cancelar']]});
+     if(confirm==='delete'){
+      const result=cleanupInactivePlayProfile(localStorage,target.owner);
+      await ask({title:'Copia local eliminada',text:result.needsReview?'Se eliminó la copia identificada. Hay respaldos sin dueño o de invitado que necesitan revisión y se conservaron.':'Se eliminó la copia identificada de este dispositivo. La cuenta y la nube no se modificaron.',options:[['close','Cerrar']]});
+     }
+    }
+   }
    if(choice==='privacy'){
     const confirmed=await ask({title:'Solicitar eliminación de datos',text:'Se registrará una solicitud para la cuenta conectada. No se eliminará nada automáticamente. Después tendrás que enviar un correo a soporte con la referencia que aparecerá.',options:[['request','Continuar'],['cancel','Volver']]});
     if(confirmed==='request'){
@@ -146,5 +158,6 @@ export async function startCloudSync(client){
  await sync();
  return {sync,stop};
 }
+
 
 

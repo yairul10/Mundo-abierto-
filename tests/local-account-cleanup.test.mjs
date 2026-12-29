@@ -1,6 +1,6 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import {WORKING_SAVE,ensureProfiles,playProfile,profileKey,switchProfile,checkpointProfile} from '../js/account-storage.js';
-import {cleanupInactivePlayProfile} from '../js/local-account-cleanup.js';
+import {cleanupInactivePlayProfile,inactivePlayProfiles} from '../js/local-account-cleanup.js';
 class Storage{map=new Map();get length(){return this.map.size}key(i){return [...this.map.keys()][i]??null}getItem(k){return this.map.get(k)??null}setItem(k,v){this.map.set(k,String(v))}removeItem(k){this.map.delete(k)}}
 function fixture(){const storage=new Storage();ensureProfiles(storage);const old=playProfile('old'),next=playProfile('new');switchProfile(storage,old,{meta:{kind:'play'}});storage.setItem(WORKING_SAVE,'old-data');checkpointProfile(storage);storage.setItem(profileKey(old)+'.beforeCloudRestore','old-backup');storage.setItem(profileKey(old)+'.beforeGuestImport.fixture','old-import');switchProfile(storage,next);storage.setItem(WORKING_SAVE,'new-data');checkpointProfile(storage);return {storage,old,next}}
 test('retira solo las copias de la cuenta seleccionada y preserva el perfil activo',()=>{
@@ -14,3 +14,8 @@ test('rechaza la cuenta activa y deja las copias sin dueño para revisión',()=>
 test('detecta almacenamiento que no eliminó los datos',()=>{
  const {storage,old}=fixture(),remove=storage.removeItem.bind(storage);storage.removeItem=key=>{if(key!==profileKey(old))remove(key)};assert.throws(()=>cleanupInactivePlayProfile(storage,old),/verificar/);assert.equal(storage.getItem(WORKING_SAVE),'new-data');
 });
+test('lista solo perfiles Play inactivos válidos y no incluye respaldos sin dueño',()=>{
+ const {storage,old,next}=fixture();storage.setItem('cosmosLegacy.profile.v2.play:old-extra.beforeCloudRestore','backup');storage.setItem('cosmosLegacy.unassignedProgress.v2','unknown');
+ assert.deepEqual(inactivePlayProfiles(storage).map(x=>x.owner),[old]);assert.notEqual(old,next);
+});
+
