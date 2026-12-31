@@ -10,7 +10,7 @@ import {compatiblePvpClient} from './client-version.mjs';
 import {initResults,persistResults,rankings,pilotRanks} from './pvp-results.mjs';
 import {requestRespawn,confirmRespawn} from './respawn.mjs';
 import {migrateGuestRewards} from './account.mjs';
-import {trackedRoomChat,detachHeldRoomChat} from '../privacy/room-chat-detachment.mjs';
+import {trackedRoomChat,trackedRoomAdmission,detachHeldRoomChat} from '../privacy/room-chat-detachment.mjs';
 import {arenaEnemySnapshots} from './arena-enemies.mjs';
 import {bossSnapshot} from './cooperative-boss.mjs';
 import {equippedSkills,validSkills} from './skills.mjs';
@@ -32,7 +32,7 @@ export class SharedWorld extends DurableObject {
  async revokeHeldGlobalChat(accountId){return revokeHeldGlobalChat({ctx:this.ctx,db:this.env.CLANS_DB,accountId})}
  // Internal RPC only. Call after placing the account on hold and discovering this room.
  async detachHeldGlobalChat(accountId){return revokeHeldGlobalChat({ctx:this.ctx,db:this.env.CLANS_DB,accountId,detachIdentity:true})}
- async detachHeldRoomChat(accountId){return detachHeldRoomChat({ctx:this.ctx,db:this.env.CLANS_DB,accountId,world:this.worldLoad(),sockets:this.ctx.getWebSockets(),disconnect:ws=>this.worldDisconnect(ws),save:(world,force)=>this.worldSave(world,force)})}
+ async detachHeldRoomChat(accountId){return detachHeldRoomChat({ctx:this.ctx,db:this.env.CLANS_DB,accountId,world:this.worldLoad(),getWorld:()=>this.worldLoad(),sockets:this.ctx.getWebSockets(),getSockets:()=>this.ctx.getWebSockets(),disconnect:ws=>this.worldDisconnect(ws),save:(world,force)=>this.worldSave(world,force)})}
  async revokeHeldAccount(accountId){return revokeHeldRoomSessions({db:this.env.CLANS_DB,accountId,world:this.worldLoad(),sockets:this.ctx.getWebSockets(),disconnect:ws=>this.worldDisconnect(ws),save:(world,force)=>this.worldSave(world,force)})}
  // Internal experimental RPC; a result is never proof that all rooms or
  // in-flight events have been discovered and settled.
@@ -132,6 +132,10 @@ export class SharedWorld extends DurableObject {
  }
  async clanWarResult(eventId,force=false){const s=this.worldLoad(),m=s.pvpMatch;if(m?.clanWar?.eventId!==eventId)return null;this.advanceRoom(s,Date.now());this.worldSave(s,true);if(force&&m.status!=='finished'){finishPvp(s,Date.now(),null,'war_time_limit');this.worldSave(s,true);this.worldBroadcast(s)}return {status:m.status,winnerTeam:m.winnerTeam||null,reason:m.reason||null,score:m.score||null,finishedAt:m.finishedAt||null,combatStartedAt:m.combatStartedAt||null}}
  async enter(body){
+  if(typeof body?.accountId!=='string')return {error:'google_required'};
+  return trackedRoomAdmission(this.ctx,body.accountId,()=>this.enterTracked(body));
+ }
+ async enterTracked(body){
   if(body.testGuest===true&&(body.realm!=='test'||!testServerEnabled(this.env)||this.env.TEST_GUEST_ACCESS!=='true'))return {error:'google_required'};
   if(typeof body.accountId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.accountId))return {error:'google_required'};
   const before=await roomAdmissionStatus(this.env.CLANS_DB,body.accountId,body.testGuest===true);if(!before.allowed)return {error:before.error};
@@ -227,6 +231,7 @@ export class SharedWorld extends DurableObject {
   this.startSimulation(s);this.advanceRoom(s,now);s.players=s.players.filter(p=>s.room||s.pvpMatch||p.connected||p.death||now-p.lastSeen<30000);this.worldSave(s,!s.players.some(p=>p.connected));if(!s.players.some(p=>p.connected))this.stopSimulation();this.worldBroadcast(s);missionPending||=this.ctx.storage.sql.exec('SELECT 1 FROM clan_mission_outbox LIMIT 1').toArray().length>0;if(missionPending||s.pvpMatch?.clanWar&&s.pvpMatch.status==='waiting'||(s.pvpMatch?s.pvpMatch.status!=='finished'&&s.players.some(p=>p.connected||now-p.lastSeen<20000):s.players.some(p=>p.connected)||!s.room&&s.players.length))await this.ctx.storage.setAlarm(now+3000);
  }
 }
+
 
 
 
