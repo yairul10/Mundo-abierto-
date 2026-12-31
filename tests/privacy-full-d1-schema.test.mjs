@@ -15,13 +15,15 @@ import {detachAccountChats} from '../server/privacy/chat-detachment-sweep.mjs';
 import {detachHeldRoomChat} from '../server/privacy/room-chat-detachment.mjs';
 import {revokeHeldGlobalChat} from '../server/pvp/global-chat.mjs';
 import {initChat} from '../server/pvp/chat.mjs';
+import worker from '../server/cloud-save/play-games-identity-worker.mjs';
+import {removeFixedFixtureIdentity} from './fixtures/privacy-final-identity-fixture.mjs';
 
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 function fixture(){
  const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
  sql.exec(readFileSync(new URL('./fixtures/privacy-d1-schema-20261230.sql',import.meta.url),'utf8'));
  for(const name of ['0001-deletion-requests','0002-clan-removal','0003-account-holds','0004-account-rooms','0005-gift-retired-uses','0006-clan-chat-authors','0007-private-data-step','0008-web-google-flow','0009-clan-mission-aggregate','0010-clan-invitation-guard','0011-clan-invitation-preserve','0012-clan-shared-records'])sql.exec(readFileSync(new URL('../server/privacy/'+name+'.sql',import.meta.url),'utf8'));
- const db={prepare(q){return {bind(...args){return {async run(){return sql.prepare(q).run(...args)},async first(){return sql.prepare(q).get(...args)||null},async all(){return {results:sql.prepare(q).all(...args)}}}}}}};
+ const db={prepare(q){return {bind(...args){return {async run(){const result=sql.prepare(q).run(...args);return {...result,meta:{changes:Number(result.changes)}}},async first(){return sql.prepare(q).get(...args)||null},async all(){return {results:sql.prepare(q).all(...args)}}}}}}};
  for(const n of [1,2]){
   sql.prepare('INSERT INTO players(id,display_name) VALUES(?,?)').run(id(n),'Piloto '+n);
   sql.prepare('INSERT INTO player_identities(provider,provider_subject,player_id) VALUES(?,?,?)').run('google_play_games','fixture-'+n,id(n));
@@ -128,5 +130,44 @@ test('esquema D1 completo: sala, chat y paso privado conservan a B y permiten re
   assert.equal(sql.prepare('SELECT role FROM clan_members WHERE account_id=?').get(id(2)).role,'leader');assert.equal(sql.prepare("SELECT author FROM clan_chat_messages WHERE id='b'").get().author,id(2));
   assert.equal(sql.prepare('SELECT COUNT(*) n FROM clan_retired_mission_events WHERE event_id=?').get(id(21)).n,1);assert.equal(sql.prepare("SELECT uses FROM gift_code_retired_uses WHERE code='CODE'").get().uses,1);
   assert.ok(sql.prepare('SELECT 1 FROM player_identities WHERE player_id=?').get(id(1)));
+  // This last operation is test-only and does not certify any external store.
+  removeFixedFixtureIdentity(sql,id(1),id(11));
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM players WHERE id=?').get(id(1)).n,0);
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM player_identities WHERE player_id=?').get(id(1)).n,0);
+  assert.deepEqual(sql.prepare('SELECT payload,revision FROM player_saves WHERE player_id=?').get(id(2)),beforeB.save);
  }finally{stores.forEach(store=>store.close());sql.close()}
+});
+
+test('identidad ficticia: eliminación atómica y sesión antigua rechazada después de un fallo',async()=>{
+ const {sql,db}=fixture(),oldFetch=globalThis.fetch;
+ const env={DB:db,GOOGLE_CLIENT_ID:'fixture',GOOGLE_CLIENT_SECRET:'fixture',SESSION_SIGNING_KEY:'fixture-only-secret'};
+ globalThis.fetch=async url=>String(url)==='https://oauth2.googleapis.com/token'?Response.json({access_token:'fake-token'}):Response.json({playerId:'fixture-1',displayName:'A'});
+ const request=(path,method='GET',token=null,body=undefined)=>worker.fetch(new Request('https://example.test'+path,{method,headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},...(body?{body:JSON.stringify(body)}:{})}),env);
+ try{
+  const bSave=sql.prepare('SELECT payload,revision FROM player_saves WHERE player_id=?').get(id(2));
+  sql.prepare('DELETE FROM privacy_account_holds WHERE player_id=?').run(id(1));
+  const initial=await request('/v1/play-games/session','POST',null,{code:'fixture-code'});assert.equal(initial.status,200);
+  const oldSession=await initial.json();assert.equal(oldSession.playerId,id(1));
+  sql.prepare('INSERT INTO privacy_account_holds VALUES(?,?)').run(id(1),1);
+  assert.throws(()=>removeFixedFixtureIdentity(sql,id(2),id(11)),/fixture_accounts_only/);
+  assert.throws(()=>removeFixedFixtureIdentity(sql,id(1),id(11)),/fixture_references_remaining/);
+  assert.ok(sql.prepare('SELECT 1 FROM player_identities WHERE player_id=?').get(id(1)));
+  await prepareSharedData(db);await removePrivateDataStep(db,id(1),id(11));
+  sql.exec("CREATE TRIGGER final_fixture_failure BEFORE DELETE ON players BEGIN SELECT RAISE(ABORT,'fixture_final_failure'); END");
+  assert.throws(()=>removeFixedFixtureIdentity(sql,id(1),id(11)),/fixture_final_failure/);
+  assert.ok(sql.prepare('SELECT 1 FROM player_identities WHERE player_id=?').get(id(1)));
+  assert.ok(sql.prepare('SELECT 1 FROM privacy_deletion_requests WHERE player_id=?').get(id(1)));
+  assert.ok(sql.prepare('SELECT 1 FROM privacy_account_holds WHERE player_id=?').get(id(1)));
+  sql.exec('DROP TRIGGER final_fixture_failure');
+  assert.deepEqual(removeFixedFixtureIdentity(sql,id(1),id(11)),{status:'fixture_identity_removed'});
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM players WHERE id=?').get(id(1)).n,0);
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM player_identities WHERE player_id=?').get(id(1)).n,0);
+  assert.equal((await request('/v1/play-games/me','GET',oldSession.sessionToken)).status,401);
+  assert.equal((await request('/v1/play-games/save','PUT',oldSession.sessionToken,{revision:1,progress:{level:11}})).status,401);
+  const fresh=await request('/v1/play-games/session','POST',null,{code:'fixture-code'});assert.equal(fresh.status,200);
+  const replacement=await fresh.json();assert.notEqual(replacement.playerId,id(1));assert.notEqual(replacement.playerId,id(2));
+  const newSave=await request('/v1/play-games/save','GET',replacement.sessionToken);assert.equal((await newSave.json()).save,null);
+  assert.deepEqual(sql.prepare('SELECT payload,revision FROM player_saves WHERE player_id=?').get(id(2)),bSave);
+  assert.equal(sql.prepare('SELECT role FROM clan_members WHERE account_id=?').get(id(2)).role,'leader');
+ }finally{globalThis.fetch=oldFetch;sql.close()}
 });
