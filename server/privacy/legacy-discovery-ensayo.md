@@ -1,0 +1,7 @@
+# Búsqueda histórica: integración con salas ficticias
+
+Se revisó la implementación de los directorios y se ensayaron en SQLite las fuentes cooperativa, PvP, clasificatoria y de guerra de clanes junto con el inventario de salas. En una prueba, una sala no registrada en esas fuentes se detectó cuando sí apareció en la enumeración de objetos. Un candidato PvP con datos de otra cuenta no se confundió con una coincidencia confirmada. Una segunda prueba demuestra que una sala omitida tanto en directorios como en la enumeración queda sin detectar, aunque la consulta termine sin errores; coverageVerified permanece false. También se probó la indisponibilidad de una fuente. Pasaron tres pruebas de integración y tres del inventario, con datos ficticios.
+
+Observación del código: el directorio de guerras elimina eventos anteriores y conserva los 20 más recientes (server/clan-wars/lobby.mjs); además puede sustituir el código de una partida al fallar su configuración. El directorio actual no permite asegurar la recuperación de todos los encuentros históricos.
+
+La enumeración usada aquí fue simulada y no demuestra que Cloudflare enumere todos los objetos antiguos. No se consultaron datos reales ni se modificó producción. La revisión de salas históricas sigue abierta: se necesita demostrar la cobertura de las fuentes disponibles y decidir cómo manejar objetos ausentes, referencias indirectas y cambios concurrentes. No utilizar este resultado como autorización de borrado real.
