@@ -1,7 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {readFileSync} from 'node:fs';
+import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {preserveClanInvitations} from '../server/privacy/clan-invitation-step.mjs';
 import {removeClanMembership} from '../server/privacy/clan-removal.mjs';
 import {unlinkClanChatAuthor} from '../server/privacy/clan-chat-author.mjs';
@@ -17,6 +19,7 @@ import {revokeHeldGlobalChat} from '../server/pvp/global-chat.mjs';
 import {initChat} from '../server/pvp/chat.mjs';
 import worker from '../server/cloud-save/play-games-identity-worker.mjs';
 import {removeFixedFixtureIdentity} from './fixtures/privacy-final-identity-fixture.mjs';
+import {runFixtureDeletion} from './fixtures/privacy-deletion-coordinator.mjs';
 
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 function fixture(){
@@ -170,4 +173,59 @@ test('identidad ficticia: eliminación atómica y sesión antigua rechazada desp
   assert.deepEqual(sql.prepare('SELECT payload,revision FROM player_saves WHERE player_id=?').get(id(2)),bSave);
   assert.equal(sql.prepare('SELECT role FROM clan_members WHERE account_id=?').get(id(2)).role,'leader');
  }finally{globalThis.fetch=oldFetch;sql.close()}
+});
+
+test('coordinador ficticio se detiene en cada fallo y completa un reintento sin afectar a B',async()=>{
+ const {sql,db}=fixture();db.batch=async statements=>Promise.all(statements.map(s=>s.run()));
+ const stores=[new DatabaseSync(':memory:'),new DatabaseSync(':memory:'),new DatabaseSync(':memory:')];
+ try{
+  const bSave=sql.prepare('SELECT payload,revision FROM player_saves WHERE player_id=?').get(id(2));
+  const makeContext=store=>({storage:{sql:{exec(q,...args){const stmt=store.prepare(q);if(stmt.columns().length){const rows=stmt.all(...args);return {toArray:()=>rows,rowsWritten:0}}const r=stmt.run(...args);return {toArray:()=>[],rowsWritten:r.changes}}},transactionSync(fn){store.exec('BEGIN');try{const r=fn();store.exec('COMMIT');return r}catch(e){store.exec('ROLLBACK');throw e}}},getWebSockets:()=>[]});
+  const contexts=stores.map(makeContext);contexts.forEach(initChat);stores[0].exec('CREATE TABLE clan_mission_outbox(id TEXT PRIMARY KEY,event TEXT NOT NULL)');
+  stores[0].prepare('INSERT INTO clan_mission_outbox VALUES(?,?),(?,?)').run('a',JSON.stringify({realm:'normal',accountId:id(1),eventId:id(21),kind:'nexo',time:1000}),'b',JSON.stringify({realm:'normal',accountId:id(2),eventId:id(22),kind:'nexo',time:1000}));
+  for(const [i,store] of stores.entries()){
+   store.prepare('INSERT INTO chat_messages(id,author,name,text,time) VALUES(?,?,?,?,?),(?,?,?,?,?)').run('a',id(1),'A','A',1,'b',id(2),'B','B',2);
+   store.prepare('INSERT INTO chat_reports(id,reporter,message_id,reason,created_at) VALUES(?,?,?,?,?),(?,?,?,?,?)').run('r1',id(2),'a','B',1,'r2',id(1),'b','A',2);
+   if(i){store.exec('CREATE TABLE global_chat_sessions(id TEXT PRIMARY KEY,data TEXT NOT NULL,updated INTEGER NOT NULL)');store.prepare("INSERT INTO global_chat_sessions VALUES(?,'{}',1),(?,'{}',1)").run(id(1),id(2))}
+  }
+  const roomId='3'.repeat(64),globalIds=['1'.repeat(64),'2'.repeat(64)],world={players:[{id:'a',accountId:id(1),token:'a'},{id:'b',accountId:id(2),token:'b'}]};
+  const sockets=world.players.map(p=>({id:p.id,closed:false,deserializeAttachment(){return {id:this.id}},close(){this.closed=true}}));
+  let failSave=true,savedTicket='a',drains=0;
+  const revoke=()=>revokeHeldRoomSessions({db,accountId:id(1),world,sockets,save(){if(failSave)throw Error('fixture_failure');savedTicket=world.players[0].token},async disconnect(){}});
+  const sweepRooms=()=>sweepHeldRoomSessions({db,accountId:id(1),pilotId:'a'.repeat(24),namespaces:['rooms'],listObjects:async()=>({objects:[{id:roomId}],cursor:null}),queryObject:async(_n,_id,q,args)=>stores[0].prepare(q).all(...args).map(x=>({...x})),revokeRoom:revoke,drainRoom:async()=>{drains++;return drainKnownClanOutbox({ctx:contexts[0],db,accountId:id(1)})}});
+  const binding={idFromName:n=>n.endsWith('-test')?globalIds[1]:globalIds[0],idFromString:x=>x,get:objectId=>{
+   if(objectId===roomId)return {detachHeldRoomChat:accountId=>detachHeldRoomChat({ctx:contexts[0],db,accountId,world,sockets,save(){},async disconnect(){}})};
+   const i=globalIds.indexOf(objectId);if(i<0)throw Error('unknown_fixture_room');return {detachHeldGlobalChat:accountId=>revokeHeldGlobalChat({ctx:contexts[i+1],db,accountId,detachIdentity:true})};
+  }};
+  const detachChats=()=>detachAccountChats({db,accountId:id(1),binding,verifiedRoomIds:[roomId]});
+  const run=()=>runFixtureDeletion({sql,sweepRooms,detachChats});
+  let chatCalled=false;const incomplete={passSucceeded:true,roomsAttempted:1,errors:[],inventory:{scanSucceeded:true,errors:[],unclassified:[]},missions:{roomsAttempted:1,pending:1,unresolved:0,unclassified:0}};
+  let guard=await runFixtureDeletion({sql,sweepRooms:async()=>incomplete,detachChats:async()=>{chatCalled=true}});assert.equal(guard.stage,'rooms');assert.equal(chatCalled,false);
+  guard=await runFixtureDeletion({sql,sweepRooms:async()=>({...incomplete,missions:{...incomplete.missions,pending:0},inventory:{...incomplete.inventory,unclassified:[{table:'unknown'}]}}),detachChats:async()=>{chatCalled=true}});assert.equal(guard.stage,'rooms');assert.equal(chatCalled,false);
+  guard=await runFixtureDeletion({sql,sweepRooms:async()=>{sql.prepare('DELETE FROM privacy_account_holds WHERE player_id=?').run(id(1));return {...incomplete,missions:{...incomplete.missions,pending:0}}},detachChats:async()=>{chatCalled=true}});assert.equal(guard.stage,'rooms');assert.equal(chatCalled,false);
+  sql.prepare('INSERT INTO privacy_account_holds VALUES(?,?)').run(id(1),1);
+  let result=await run();assert.equal(result.status,'blocked');assert.equal(result.stage,'rooms');assert.equal(drains,0);assert.equal(savedTicket,'a');
+  assert.ok(sql.prepare('SELECT 1 FROM player_saves WHERE player_id=?').get(id(1)));assert.equal(sql.prepare('SELECT role FROM clan_members WHERE account_id=?').get(id(1)).role,'leader');
+  failSave=false;stores[1].exec("CREATE TRIGGER fixture_chat_failure BEFORE UPDATE ON chat_reports BEGIN SELECT RAISE(ABORT,'fixture'); END");
+  result=await run();assert.equal(result.status,'blocked');assert.equal(result.stage,'chats');assert.equal(savedTicket,null);assert.equal(sockets[1].closed,false);assert.ok(sql.prepare('SELECT 1 FROM player_saves WHERE player_id=?').get(id(1)));
+  stores[1].exec('DROP TRIGGER fixture_chat_failure');sql.exec("CREATE TRIGGER fixture_private_failure BEFORE DELETE ON player_saves BEGIN SELECT RAISE(ABORT,'fixture'); END");
+  result=await run();assert.equal(result.status,'blocked');assert.equal(result.stage,'private');assert.ok(sql.prepare('SELECT 1 FROM player_saves WHERE player_id=?').get(id(1)));assert.ok(sql.prepare('SELECT 1 FROM player_identities WHERE player_id=?').get(id(1)));
+  sql.exec('DROP TRIGGER fixture_private_failure');sql.exec("CREATE TRIGGER fixture_identity_failure BEFORE DELETE ON players BEGIN SELECT RAISE(ABORT,'fixture'); END");
+  result=await run();assert.equal(result.status,'blocked');assert.equal(result.stage,'fixture_identity');assert.ok(sql.prepare('SELECT 1 FROM player_identities WHERE player_id=?').get(id(1)));assert.ok(sql.prepare('SELECT 1 FROM privacy_account_holds WHERE player_id=?').get(id(1)));
+  sql.exec('DROP TRIGGER fixture_identity_failure');result=await run();assert.equal(result.status,'fixture_complete');assert.equal(result.productionReady,false);
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM players WHERE id=?').get(id(1)).n,0);assert.equal(sql.prepare('SELECT role FROM clan_members WHERE account_id=?').get(id(2)).role,'leader');
+  assert.deepEqual(sql.prepare('SELECT payload,revision FROM player_saves WHERE player_id=?').get(id(2)),bSave);assert.equal(sql.prepare('SELECT COUNT(*) n FROM clan_retired_mission_events WHERE event_id=?').get(id(21)).n,1);
+  assert.equal(sql.prepare("SELECT uses FROM gift_code_retired_uses WHERE code='CODE'").get().uses,1);assert.ok(stores[0].prepare("SELECT 1 FROM clan_mission_outbox WHERE id='b'").get());
+  for(const store of stores){assert.equal(store.prepare("SELECT author FROM chat_messages WHERE id='b'").get().author,id(2));assert.equal(store.prepare('SELECT COUNT(*) n FROM chat_reports').get().n,2)}
+ }finally{stores.forEach(store=>store.close());sql.close()}
+});
+
+test('el coordinador de prueba rechaza una base SQLite en archivo',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'cosmos-fixture-')),sql=new DatabaseSync(join(dir,'test.sqlite'));
+ try{
+  let called=false;
+  await assert.rejects(runFixtureDeletion({sql,sweepRooms:async()=>{called=true},detachChats:async()=>{called=true}}),/in_memory_fixture_required/);
+  assert.throws(()=>removeFixedFixtureIdentity(sql,id(1),id(11)),/in_memory_fixture_required/);
+  assert.equal(called,false);
+ }finally{sql.close();rmSync(dir,{recursive:true,force:true})}
 });

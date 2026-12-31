@@ -1,5 +1,6 @@
 // Local test fixture only. This is NOT a deletion operation for D1 or an API.
 // External rooms, devices, retained text and providers are not covered here.
+import {DatabaseSync} from 'node:sqlite';
 const A='00000000-0000-4000-8000-000000000001';
 const R='00000000-0000-4000-8000-000000000011';
 const references={
@@ -14,6 +15,9 @@ const references={
 };
 export function removeFixedFixtureIdentity(sql,accountId,requestId){
  if(accountId!==A||requestId!==R)throw Error('fixture_accounts_only');
+ if(!(sql instanceof DatabaseSync))throw Error('invalid_fixture');
+ const databases=sql.prepare('PRAGMA database_list').all();
+ if(databases.length!==1||databases[0].name!=='main'||databases[0].file!=='')throw Error('in_memory_fixture_required');
  sql.exec('BEGIN IMMEDIATE');
  try{
   const held=sql.prepare("SELECT 1 FROM players p JOIN privacy_account_holds h ON h.player_id=p.id JOIN privacy_deletion_requests r ON r.player_id=p.id WHERE p.id=? AND r.request_id=? AND r.status='pending'").get(A,R);
