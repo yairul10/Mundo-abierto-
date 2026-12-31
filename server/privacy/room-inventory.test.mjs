@@ -36,3 +36,19 @@ test('limita la paginación e inspecciona objetos conocidos omitidos sin declara
   assert.deepEqual(r.locations.filter(x=>x.table==='shared_world').map(x=>x.objectId).sort(),[one,two]);
  }finally{db.close()}
 });
+test('no presenta como revisada una sala sin datos persistidos',async()=>{
+ let queries=0;
+ const r=await inventoryRooms({namespaces:['rooms'],accountId,pilotId,listObjects:async()=>({objects:[{id:one,hasStoredData:false}],cursor:null}),queryObject:async()=>{queries++;throw Error('unexpected')}});
+ assert.equal(queries,0);assert.equal(r.scanSucceeded,false);assert.equal(r.coverageVerified,false);
+ assert.ok(r.errors.some(e=>e.objectId===one&&e.stage==='volatile_object_not_inspected'));
+});
+test('marca el almacenamiento KV oculto como no clasificado sin intentar leerlo con SQL',async()=>{
+ for(const name of ['__cf_kv','_cf_KV']){
+  let queries=0;
+  const r=await inventoryRooms({namespaces:['rooms'],accountId,pilotId,listObjects:list,queryObject:async(_ns,_id,sql)=>{
+   queries++;assert.equal(sql,"SELECT name FROM sqlite_master WHERE type='table'");return [{name}];
+  }});
+  assert.equal(queries,1);assert.equal(r.coverageVerified,false);
+  assert.ok(r.unclassified.some(e=>e.objectId===one&&e.table===name));
+ }
+});

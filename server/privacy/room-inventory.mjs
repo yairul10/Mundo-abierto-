@@ -11,7 +11,7 @@ const jsonTables={shared_world:'data',matchmaking_state:'data',clan_mission_outb
 // These tables can contain content linked indirectly to another table. Their
 // presence is flagged even when no direct account identifier can be searched.
 const related=new Set(['chat_originals','chat_translations']);
-const neutral=new Set(['chat_translation_budget','pvp_rooms','coop_rooms','sqlite_sequence','_cf_KV']);
+const neutral=new Set(['chat_translation_budget','pvp_rooms','coop_rooms','sqlite_sequence']);
 const objectPattern=/^[a-f0-9]{64}$/i;
 const identityPattern=/^[a-f0-9-]{36}$/i,pilotPattern=/^[a-f0-9]{24}$/i;
 export async function inventoryRooms({namespaces,accountId,pilotId,listObjects,queryObject,knownObjects=[],maxPagesPerNamespace=1000}){
@@ -28,12 +28,17 @@ export async function inventoryRooms({namespaces,accountId,pilotId,listObjects,q
    for(const obj of page.objects){
     const objectId=obj.id;if(!objectPattern.test(objectId||'')){report.errors.push({namespace,stage:'invalid_object'});continue}
     if(seenObjects.has(objectId)){report.errors.push({namespace,stage:'duplicate_object'});continue}seenObjects.add(objectId);listed.add(namespace+'\0'+objectId);
-    if(obj.hasStoredData===false)continue;
+    // A room without persisted data may still have in-memory state or sockets.
+    // The storage inventory cannot establish that it is safe to skip.
+    if(obj.hasStoredData===false){report.errors.push({namespace,objectId,stage:'volatile_object_not_inspected'});continue}
     try{
      const schema=await queryObject(namespace,objectId,"SELECT name FROM sqlite_master WHERE type='table'",[]);
      if(!Array.isArray(schema))throw Error('invalid_schema');
      const names=schema.map(r=>r.name);if(names.some(n=>typeof n!=='string'))throw Error('invalid_schema');
      for(const name of names){
+      // Cloudflare's hidden KV storage cannot be inspected using SQL. Do not
+      // silently classify it as empty or neutral even if sqlite_master lists it.
+      if(name.toLowerCase()==='__cf_kv'||name.toLowerCase()==='_cf_kv'){report.unclassified.push({namespace,objectId,table:name});continue}
       if(related.has(name)){report.related.push({namespace,objectId,table:name});continue}
       if(neutral.has(name)||name.startsWith('sqlite_')||name.startsWith('_cf_'))continue;
       let sql,params;
