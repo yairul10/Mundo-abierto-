@@ -1,0 +1,26 @@
+# Cosmos Legacy: lista única para decidir la prueba abierta
+
+Revisión del repositorio: main `3aee2d0`; rama de ensayo `364b913`. Esto resume la evidencia disponible, no certifica el despliegue, la versión publicada ni Play Console.
+
+## Decisión actual
+
+**Aún no se puede recomendar una prueba abierta como lista:** falta un procedimiento completo y verificable para atender solicitudes de eliminación reales, y no se ha verificado la versión Android ni la configuración de Play Console. Un proceso manual puede ser parte de la solución, pero debe poder completar y comprobar todos los pasos necesarios; no basta una solicitud o una pausa.
+
+## Lista de cierre
+
+| Área | Estado comprobado | Qué falta para cerrar |
+| --- | --- | --- |
+| Solicitud dentro del juego | La rama experimental muestra la opción y registra una solicitud en su servicio; se ensayó localmente. El archivo equivalente de main no contiene esa opción. | Decidir e integrar la versión que se publicará, validar dependencias, desplegar de forma coordinada y probar la solicitud en Android real. |
+| Solicitud externa | La rama tiene `delete-account.html`, correo y flujo Google experimental. El archivo no existe en main; no se verificó la URL pública o Play Console. | Publicar un canal funcional, probarlo y verificar el enlace en Play Console. El flujo web Google requiere configuración y prueba real; no es imprescindible elegirlo si existe otra vía operativa que cumpla los requisitos. |
+| Verificación de titularidad | Se preparó vinculación a sesión autenticada y flujo web con proveedor simulado. El correo o referencia por sí solos no acreditan titularidad. | Probar un método fiable con Google real y definir alternativa cuando no hay acceso al juego. No borrar una cuenta sin identificarla con seguridad. |
+| Datos de cuenta y progreso | En pruebas locales y D1 aislada se ensayó parte del borrado y reversión preservando otra cuenta. | Concluir un procedimiento aplicable a los almacenes reales, incluidas copias y escrituras en curso. El paso final de identidad es solo una operación ficticia local; falta una operación verificable y segura para producción. |
+| Salas, sesiones y datos compartidos | Se ensayó cierre, chat, sucesión y retirada limitada de presencia con cuentas ficticias. Directorios históricos pueden estar incompletos y la lista de Cloudflare no certifica toda la cobertura. | Identificar y revisar todas las fuentes aplicables, resolver operaciones pendientes, referencias compartidas y verificación final. Si una parte no se puede comprobar, registrar el bloqueo y resolverlo antes de declarar terminado el borrado. |
+| Clanes, mensajes y reportes | Hay pruebas de sucesión y desvinculación de mensajes que conservan datos de otros jugadores. | Definir tratamiento del contenido y retención de reportes, incluyendo identificadores indirectos; aplicar solo la conservación legítima y comunicarla. |
+| Política y Play Console | La rama actualiza la política; main tiene una versión anterior y menciona correo para datos de progreso. No se verificó qué versión está publicada ni las declaraciones actuales. | Contrastar con el comportamiento real, publicar los enlaces correctos y verificar privacidad, Seguridad de los datos y canal de eliminación en Play Console. |
+| Versión candidata | main está en `3aee2d0`; la rama experimental está 90 commits por delante y contiene migraciones y cambios de servidor. No implica que esté desplegada o en el AAB. | Seleccionar una versión candidata y revisar compatibilidad y migraciones antes de desplegar; probar inicio Google, guardado, cooperativo y recuperación en un dispositivo real. |
+
+## Ensayo final de aceptación
+
+Con dos cuentas de prueba y recursos claramente identificados, registrar la solicitud de A, verificar su titularidad, ejecutar el procedimiento completo, comprobar la ausencia de los datos de A en las fuentes pertinentes y que B conserva progreso y clan. Probar sesión anterior, nuevo inicio con Google, copia local y un fallo/reintento. Registrar qué se comprobó y qué no. Solo declarar cerrado cuando se resuelvan los hallazgos, el canal sea operativo y Play Console y la compilación candidata se hayan revisado.
+
+No ejecutar la operación ficticia sobre cuentas reales; no usar `cosmos-legacy-lite-test` como si fuera base aislada. El usuario ya indicó que tiene acceso positivo en Play Console, pero este documento no verifica su estado actual.
