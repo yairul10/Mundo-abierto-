@@ -21,6 +21,7 @@ import worker from '../server/cloud-save/play-games-identity-worker.mjs';
 import {removeFixedFixtureIdentity} from './fixtures/privacy-final-identity-fixture.mjs';
 import {runFixtureDeletion} from './fixtures/privacy-deletion-coordinator.mjs';
 import {inventoryRooms} from '../server/privacy/room-inventory.mjs';
+import {removeHeldRoomPresence} from '../server/privacy/room-presence-step.mjs';
 
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 function fixture(){
@@ -189,18 +190,21 @@ test('coordinador ficticio se detiene en cada fallo y completa un reintento sin 
    store.prepare('INSERT INTO chat_reports(id,reporter,message_id,reason,created_at) VALUES(?,?,?,?,?),(?,?,?,?,?)').run('r1',id(2),'a','B',1,'r2',id(1),'b','A',2);
    if(i){store.exec('CREATE TABLE global_chat_sessions(id TEXT PRIMARY KEY,data TEXT NOT NULL,updated INTEGER NOT NULL)');store.prepare("INSERT INTO global_chat_sessions VALUES(?,'{}',1),(?,'{}',1)").run(id(1),id(2))}
   }
-  const roomId='3'.repeat(64),globalIds=['1'.repeat(64),'2'.repeat(64)],world={players:[{id:'a',accountId:id(1),token:'a'},{id:'b',accountId:id(2),token:'b'}]};
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('google-play:'+id(1)));
+  const pilot=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('').slice(0,24);
+  const roomId='3'.repeat(64),globalIds=['1'.repeat(64),'2'.repeat(64)];
+  let world={players:[{id:pilot,accountId:id(1),token:'a'},{id:'b',accountId:id(2),token:'b'}]};
   stores[0].exec('CREATE TABLE shared_world(data TEXT NOT NULL)');stores[0].prepare('INSERT INTO shared_world VALUES(?)').run(JSON.stringify(world));
-  const sockets=world.players.map(p=>({id:p.id,closed:false,deserializeAttachment(){return {id:this.id}},close(){this.closed=true}}));
+  const sockets=world.players.map(p=>({id:p.id,readyState:1,closed:false,deserializeAttachment(){return {id:this.id}},close(){this.closed=true;this.readyState=3}}));
   let failSave=true,savedTicket='a',drains=0;
   const revoke=()=>revokeHeldRoomSessions({db,accountId:id(1),world,sockets,save(){if(failSave)throw Error('fixture_failure');savedTicket=world.players[0].token},async disconnect(){}});
-  const sweepRooms=()=>sweepHeldRoomSessions({db,accountId:id(1),pilotId:'a'.repeat(24),namespaces:['rooms'],listObjects:async()=>({objects:[{id:roomId}],cursor:null}),queryObject:async(_n,_id,q,args)=>stores[0].prepare(q).all(...args).map(x=>({...x})),revokeRoom:revoke,drainRoom:async()=>{drains++;return drainKnownClanOutbox({ctx:contexts[0],db,accountId:id(1)})}});
+  const sweepRooms=()=>sweepHeldRoomSessions({db,accountId:id(1),pilotId:pilot,namespaces:['rooms'],listObjects:async()=>({objects:[{id:roomId}],cursor:null}),queryObject:async(_n,_id,q,args)=>stores[0].prepare(q).all(...args).map(x=>({...x})),revokeRoom:revoke,drainRoom:async()=>{drains++;return drainKnownClanOutbox({ctx:contexts[0],db,accountId:id(1)})}});
   const binding={idFromName:n=>n.endsWith('-test')?globalIds[1]:globalIds[0],idFromString:x=>x,get:objectId=>{
    if(objectId===roomId)return {detachHeldRoomChat:accountId=>detachHeldRoomChat({ctx:contexts[0],db,accountId,world,sockets,save(){},async disconnect(){}})};
    const i=globalIds.indexOf(objectId);if(i<0)throw Error('unknown_fixture_room');return {detachHeldGlobalChat:accountId=>revokeHeldGlobalChat({ctx:contexts[i+1],db,accountId,detachIdentity:true})};
   }};
   const detachChats=()=>detachAccountChats({db,accountId:id(1),binding,verifiedRoomIds:[roomId]});
-  const verifyRooms=()=>inventoryRooms({accountId:id(1),pilotId:'a'.repeat(24),namespaces:['rooms'],listObjects:async()=>({objects:[{id:roomId}],cursor:null}),queryObject:async(_n,_id,q,args)=>stores[0].prepare(q).all(...args).map(x=>({...x}))});
+  const verifyRooms=()=>inventoryRooms({accountId:id(1),pilotId:pilot,namespaces:['rooms'],listObjects:async()=>({objects:[{id:roomId}],cursor:null}),queryObject:async(_n,_id,q,args)=>stores[0].prepare(q).all(...args).map(x=>({...x}))});
   const run=()=>runFixtureDeletion({sql,sweepRooms,detachChats,verifyRooms});
   let chatCalled=false;const incomplete={passSucceeded:true,roomsAttempted:1,errors:[],inventory:{scanSucceeded:true,errors:[],unclassified:[]},missions:{roomsAttempted:1,pending:1,unresolved:0,unclassified:0}};
   let guard=await runFixtureDeletion({sql,sweepRooms:async()=>incomplete,detachChats:async()=>{chatCalled=true},verifyRooms});assert.equal(guard.stage,'rooms');assert.equal(chatCalled,false);
@@ -214,8 +218,10 @@ test('coordinador ficticio se detiene en cada fallo y completa un reintento sin 
   stores[1].exec('DROP TRIGGER fixture_chat_failure');
   result=await run();assert.equal(result.status,'blocked');assert.equal(result.stage,'room_review');
   assert.ok(sql.prepare('SELECT 1 FROM player_saves WHERE player_id=?').get(id(1)));assert.ok(sql.prepare('SELECT 1 FROM player_identities WHERE player_id=?').get(id(1)));
-  // Simulated fixture-only cleanup: a production-safe room cleanup does not yet exist.
-  world.players=world.players.filter(p=>p.accountId!==id(1));stores[0].prepare('UPDATE shared_world SET data=?').run(JSON.stringify(world));
+  // The experimental presence step uses a synchronous test checkpoint. It is
+  // not yet wired to the real SharedWorld Durable Object.
+  const removed=await removeHeldRoomPresence({ctx:contexts[0],db,accountId:id(1),getWorld:()=>world,getSockets:()=>sockets,persist:next=>{stores[0].prepare('UPDATE shared_world SET data=?').run(JSON.stringify(next));world=next}});
+  assert.equal(removed.status,'presence_removed');assert.equal(world.players[0].accountId,id(2));
   sql.exec("CREATE TRIGGER fixture_private_failure BEFORE DELETE ON player_saves BEGIN SELECT RAISE(ABORT,'fixture'); END");
   result=await run();assert.equal(result.status,'blocked');assert.equal(result.stage,'private');assert.ok(sql.prepare('SELECT 1 FROM player_saves WHERE player_id=?').get(id(1)));assert.ok(sql.prepare('SELECT 1 FROM player_identities WHERE player_id=?').get(id(1)));
   sql.exec('DROP TRIGGER fixture_private_failure');sql.exec("CREATE TRIGGER fixture_identity_failure BEFORE DELETE ON players BEGIN SELECT RAISE(ABORT,'fixture'); END");

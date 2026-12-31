@@ -41,6 +41,10 @@ export default {async fetch(req,env){
   const accountState=await db.prepare("SELECT (SELECT COUNT(*) FROM player_saves WHERE player_id=?) AS a_save,(SELECT COUNT(*) FROM player_identities WHERE player_id=?) AS a_identity,(SELECT COUNT(*) FROM player_saves WHERE player_id=?) AS b_save,(SELECT role FROM clan_members WHERE account_id=?) AS b_role").bind(A,A,B,B).first();
   assert(accountState.a_save===1&&accountState.a_identity===1&&accountState.b_save===1&&accountState.b_role==='officer','d1_untouched_after_block');
   const state=await room.inspect();assert(state.players.some(p=>p.accountId===A)&&state.players.find(p=>p.accountId===B)?.token===b.token,'room_state_preserved');
-  return Response.json({ok:true,realD1:true,realSharedWorld:true,realWebSockets:true,roomFailureStopped:true,roomRetry:true,chatDetached:true,remainingWorldReferenceDetected:true,identityNotDeleted:true,otherPlayerPreserved:true,discoverySimulated:true,productionReady:false},{headers:{'cache-control':'no-store'}});
+  stage='fixture_presence_cleanup';const cleanup=await room.removeFixturePresence(A);assert(cleanup.status==='presence_removed'&&cleanup.needsReview===true,'presence_cleanup:'+JSON.stringify(cleanup));
+  const retry=await room.removeFixturePresence(A);assert(retry.status==='already_absent'&&retry.removed===0,'presence_retry');
+  const cleaned=await verifyRooms();assert(cleaned.scanSucceeded&&cleaned.locations.length===0&&cleaned.unclassified.length===0,'room_reference_remains:'+JSON.stringify({errors:cleaned.errors,locations:cleaned.locations,unclassified:cleaned.unclassified}));
+  const stateAfter=await room.inspect();assert(!stateAfter.players.some(p=>p.accountId===A)&&stateAfter.players.find(p=>p.accountId===B)?.token===b.token,'other_player_kept');
+  return Response.json({ok:true,realD1:true,realSharedWorld:true,realWebSockets:true,roomFailureStopped:true,roomRetry:true,chatDetached:true,remainingWorldReferenceDetected:true,fixturePresenceRemoved:true,presenceRetrySafe:true,identityNotDeleted:true,otherPlayerPreserved:true,discoverySimulated:true,productionReady:false},{headers:{'cache-control':'no-store'}});
  }catch(e){return Response.json({ok:false,stage,error:String(e?.stack||e)},{status:500,headers:{'cache-control':'no-store'}})}finally{try{aSocket?.close(1000,'fixture_done')}catch{}try{bSocket?.close(1000,'fixture_done')}catch{}}
 }};

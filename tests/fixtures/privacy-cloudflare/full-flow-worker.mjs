@@ -10,6 +10,7 @@ import {unlinkClanChatAuthor} from '../../../server/privacy/clan-chat-author.mjs
 import {preserveClanMissionTotals} from '../../../server/privacy/clan-mission-step.mjs';
 import {preserveClanSharedRecords} from '../../../server/privacy/clan-shared-step.mjs';
 import {removePrivateDataStep} from '../../../server/privacy/private-data-step.mjs';
+import {removeHeldRoomPresence} from '../../../server/privacy/room-presence-step.mjs';
 const A='00000000-0000-4000-8000-000000000001',B='00000000-0000-4000-8000-000000000002',R='00000000-0000-4000-8000-000000000011',E='00000000-0000-4000-8000-000000000021';
 const assert=(condition,name)=>{if(!condition)throw Error('fixture_assertion:'+name)};
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -19,6 +20,12 @@ export class FullFlowRoom extends SharedWorld{
  async drainHeldClanOutbox(id){return super.drainHeldClanOutbox(id)}
  async detachHeldRoomChat(id){return super.detachHeldRoomChat(id)}
  async detachHeldGlobalChat(id){return super.detachHeldGlobalChat(id)}
+ async removeFixturePresence(accountId){return removeHeldRoomPresence({ctx:this.ctx,db:this.env.CLANS_DB,accountId,getWorld:()=>this.worldLoad(),getSockets:()=>this.ctx.getWebSockets(),persist:next=>{
+  if(next.critical||next.bossRewards?.length||next.pendingKills?.length||next.botVolleys?.length)throw Error('fixture_pending_checkpoint');
+  const serialized=JSON.stringify({...next,botVolleys:[],bossRewards:[],pendingKills:[],critical:false});
+  this.ctx.storage.transactionSync(()=>this.ctx.storage.sql.exec('INSERT INTO shared_world(id,data) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data',serialized));
+  this.memory=next;this.lastCheckpoint=Date.now();
+ }})}
  seedChat(global){initChat(this.ctx);const s=this.ctx.storage.sql;
   s.exec('INSERT OR REPLACE INTO chat_messages(id,author,name,text,time) VALUES(?,?,?,?,?)','a',A,'A','mensaje A',1);
   s.exec('INSERT OR REPLACE INTO chat_messages(id,author,name,text,time) VALUES(?,?,?,?,?)','b',B,'B','mensaje B',2);
