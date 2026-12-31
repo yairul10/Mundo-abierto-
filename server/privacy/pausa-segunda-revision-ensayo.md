@@ -1,0 +1,7 @@
+# Revisión de almacenamiento y pausa: ensayo local
+
+Se revisaron SharedWorld y los 44 módulos que alcanza mediante importaciones estáticas relativas en esta rama. No se encontraron invocaciones a storage.get/put/list/delete ni storage.kv en ese conjunto. El código actual usa SQL para el estado guardado y conserva estado en memoria. Esta revisión estática no demuestra el contenido histórico real, otras clases o versiones anteriores, almacenamiento indirecto ni que KV esté vacío. Las llamadas para alarmas no son almacenamiento de datos del jugador por sí solas.
+
+Las dos pruebas nuevas usan SQLite en memoria y cuentas ficticias. La primera comprueba que la pausa bloquea la admisión y el registro de sala de A y permite los de B. La segunda simula una escritura que ya estaba en curso: aparece después de la primera revisión y se detecta en la segunda, con la pausa activa. La suite seleccionada pasó 18 pruebas locales, incluidas pruebas previas del coordinador y de presencia.
+
+La pausa no cancela por sí sola un trabajo que ya pasó las comprobaciones. Una segunda revisión no impide una escritura posterior a ella. Sigue pendiente demostrar el cierre o drenaje de operaciones en curso, la coordinación entre D1 y cada sala y la cobertura histórica completa. Las pruebas no verifican una ejecución concurrente real en Cloudflare ni integran un segundo barrido en producción. No borrar cuentas reales con estos resultados.
