@@ -1,12 +1,12 @@
 // TEST ONLY: create a new D1 database and DO namespace for fixed fake accounts.
-// This fixture tests the stopping rule. It never removes an identity.
+// This fixture removes ONLY the fixed fake identity from a marked fake D1.
 import {FullFlowRoom} from './full-flow-worker.mjs';
 import {runFixtureDeletionSteps} from '../privacy-deletion-coordinator-core.mjs';
 import {sweepHeldRoomSessions} from '../../../server/privacy/room-session-sweep.mjs';
 import {inventoryRooms} from '../../../server/privacy/room-inventory.mjs';
 import {detachAccountChats} from '../../../server/privacy/chat-detachment-sweep.mjs';
 export {FullFlowRoom};
-const A='00000000-0000-4000-8000-000000000001',B='00000000-0000-4000-8000-000000000002';
+const A='00000000-0000-4000-8000-000000000001',B='00000000-0000-4000-8000-000000000002',R='00000000-0000-4000-8000-000000000011';
 const assert=(v,name)=>{if(!v)throw Error('fixture_assertion:'+name)};
 const body=id=>({accountId:id,realm:'normal',shipId:'aurora',clientVersion:5,name:id===A?'A':'B'});
 async function open(room,ticket){const r=await room.fetch('https://room.invalid/',{headers:{Upgrade:'websocket','Sec-WebSocket-Protocol':'mundo-world-v1,'+ticket}});assert(r.status===101&&r.webSocket,'socket_open');r.webSocket.accept();return r.webSocket}
@@ -30,9 +30,16 @@ export default {async fetch(req,env){
   const queryObject=async(_ns,_id,sql,params)=>room.query(sql,params);
   const sweepRooms=()=>sweepHeldRoomSessions({db,accountId:A,pilotId:a.playerId,namespaces:['rooms'],listObjects,queryObject,revokeRoom:async(_ns,_id,id)=>room.revokeHeldAccount(id),drainRoom:async(_ns,_id,id)=>room.drainHeldClanOutbox(id)});
   const detachChats=()=>detachAccountChats({db,accountId:A,binding:rooms,verifiedRoomIds:[roomId]});
-  let lastReview=null,finalCalled=false;
-  const verifyRooms=async()=>lastReview=await inventoryRooms({accountId:A,pilotId:a.playerId,namespaces:['rooms'],listObjects,queryObject});
-  const run=()=>runFixtureDeletionSteps({db,verifyFixture,sweepRooms,detachChats,verifyRooms,finishIdentity:async()=>{finalCalled=true;throw Error('identity_is_disabled_in_fixture')}});
+  let lastReview=null,finalCalled=false,injectLate=false,scans=0;
+  const verifyRooms=async()=>{
+   if(injectLate&&++scans===2)await room.injectFixturePresence(a.playerId);
+   return lastReview=await inventoryRooms({accountId:A,pilotId:a.playerId,namespaces:['rooms'],listObjects,queryObject});
+  };
+  const run=()=>runFixtureDeletionSteps({db,verifyFixture,sweepRooms,detachChats,verifyRooms,finishIdentity:async()=>{
+   finalCalled=true;if(!await verifyFixture())throw Error('fixture_marker_missing');
+   await db.prepare('INSERT INTO privacy_fixture_final_command(account_id,request_id) VALUES(?,?)').bind(A,R).run();
+   return {status:'fixture_identity_removed'};
+  }});
   stage='room_failure';await room.failWrites();const failed=await run();assert(failed.status==='blocked'&&failed.stage==='rooms'&&!finalCalled,'stops_on_room_failure');
   assert((await db.prepare('SELECT COUNT(*) AS n FROM player_saves WHERE player_id=?').bind(A).first()).n===1,'a_save_remains');
   stage='room_retry';await room.resumeWrites();const second=await run();
@@ -45,6 +52,16 @@ export default {async fetch(req,env){
   const retry=await room.removeFixturePresence(A);assert(retry.status==='already_absent'&&retry.removed===0,'presence_retry');
   const cleaned=await verifyRooms();assert(cleaned.scanSucceeded&&cleaned.locations.length===0&&cleaned.unclassified.length===0,'room_reference_remains:'+JSON.stringify({errors:cleaned.errors,locations:cleaned.locations,unclassified:cleaned.unclassified}));
   const stateAfter=await room.inspect();assert(!stateAfter.players.some(p=>p.accountId===A)&&stateAfter.players.find(p=>p.accountId===B)?.token===b.token,'other_player_kept');
-  return Response.json({ok:true,realD1:true,realSharedWorld:true,realWebSockets:true,roomFailureStopped:true,roomRetry:true,chatDetached:true,remainingWorldReferenceDetected:true,fixturePresenceRemoved:true,presenceRetrySafe:true,identityNotDeleted:true,otherPlayerPreserved:true,discoverySimulated:true,productionReady:false},{headers:{'cache-control':'no-store'}});
+  stage='late_write';injectLate=true;scans=0;const late=await run();
+  assert(late.status==='blocked'&&late.stage==='room_review_final'&&!finalCalled,'late_write_blocked:'+JSON.stringify({stage:late.stage,completed:late.completed}));
+  assert((await db.prepare('SELECT COUNT(*) n FROM player_identities WHERE player_id=?').bind(A).first()).n===1,'identity_preserved_on_late_write');
+  stage='fixture_late_cleanup';injectLate=false;const removedAgain=await room.removeFixturePresence(A);assert(removedAgain.status==='presence_removed','late_cleanup');
+  // This one known test room has been revisited; production must not infer
+  // historical coverage from this deliberate fixture-only index cleanup.
+  await db.prepare('DELETE FROM privacy_account_rooms WHERE account_id=? AND room_id=?').bind(A,roomId).run();
+  stage='identity_retry';const final=await run();assert(final.status==='fixture_complete'&&finalCalled,'final_retry:'+JSON.stringify({stage:final.stage,completed:final.completed}));
+  const end=await db.prepare('SELECT (SELECT COUNT(*) FROM players WHERE id=?) a,(SELECT COUNT(*) FROM player_identities WHERE player_id=?) ai,(SELECT COUNT(*) FROM player_saves WHERE player_id=?) bs,(SELECT role FROM clan_members WHERE account_id=?) br').bind(A,A,B,B).first();
+  assert(end.a===0&&end.ai===0&&end.bs===1&&end.br==='leader','final_d1_state');
+  return Response.json({ok:true,realD1:true,realSharedWorld:true,realWebSockets:true,roomFailureStopped:true,lateWriteStopped:true,fixtureIdentityRemoved:true,otherPlayerPreserved:true,discoverySimulated:true,productionReady:false},{headers:{'cache-control':'no-store'}});
  }catch(e){return Response.json({ok:false,stage,error:String(e?.stack||e)},{status:500,headers:{'cache-control':'no-store'}})}finally{try{aSocket?.close(1000,'fixture_done')}catch{}try{bSocket?.close(1000,'fixture_done')}catch{}}
 }};

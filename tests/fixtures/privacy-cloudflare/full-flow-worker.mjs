@@ -26,6 +26,16 @@ export class FullFlowRoom extends SharedWorld{
   this.ctx.storage.transactionSync(()=>this.ctx.storage.sql.exec('INSERT INTO shared_world(id,data) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data',serialized));
   this.memory=next;this.lastCheckpoint=Date.now();
  }})}
+ // Only the disposable fixture calls this to model a late persisted write.
+ injectFixturePresence(pilotId){
+  if(!/^[a-f0-9]{24}$/.test(pilotId))throw Error('invalid_fixture_pilot');
+  const next=structuredClone(this.worldLoad());
+  if(next.players.some(p=>p.accountId===A))throw Error('fixture_already_present');
+  next.players.push({id:pilotId,accountId:A,connected:false,token:null});
+  const serialized=JSON.stringify({...next,botVolleys:[],bossRewards:[],pendingKills:[],critical:false});
+  this.ctx.storage.transactionSync(()=>this.ctx.storage.sql.exec('INSERT INTO shared_world(id,data) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data',serialized));
+  this.memory=next;this.lastCheckpoint=Date.now();return true;
+ }
  seedChat(global){initChat(this.ctx);const s=this.ctx.storage.sql;
   s.exec('INSERT OR REPLACE INTO chat_messages(id,author,name,text,time) VALUES(?,?,?,?,?)','a',A,'A','mensaje A',1);
   s.exec('INSERT OR REPLACE INTO chat_messages(id,author,name,text,time) VALUES(?,?,?,?,?)','b',B,'B','mensaje B',2);
