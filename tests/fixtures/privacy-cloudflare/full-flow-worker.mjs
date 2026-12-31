@@ -37,15 +37,25 @@ const enterBody=id=>({accountId:id,realm:'normal',shipId:'aurora',clientVersion:
 async function open(room,ticket){const r=await room.fetch('https://room.invalid/',{headers:{Upgrade:'websocket','Sec-WebSocket-Protocol':'mundo-world-v1,'+ticket}});assert(r.status===101&&r.webSocket,'socket_open');r.webSocket.accept();return r.webSocket}
 export default {async fetch(req,env){
  if(env.FIXTURE_ONLY!=='yes'||new URL(req.url).pathname!==env.TEST_PATH)return new Response('not found',{status:404});
- let sockB;try{
+ let sockB,stage='start';try{
   const db=env.CLANS_DB,rooms=env.ROOMS,room=rooms.getByName('full-flow-room'),normal=rooms.getByName('global-chat-normal'),test=rooms.getByName('global-chat-test');
+  if(new URL(req.url).searchParams.get('phase')==='warm'){
+   stage='warm_global_normal';await normal.seedChat(true);
+   stage='warm_global_test';await test.seedChat(true);
+   return Response.json({ok:true,phase:'warm',globalChats:2},{headers:{'cache-control':'no-store'}});
+  }
+  stage='enter_room';
   const a=await room.enter(enterBody(A)),b=await room.enter(enterBody(B));assert(a.token&&b.token,'tickets');
+  stage='open_sockets';
   const sockA=await open(room,a.token);sockB=await open(room,b.token);const close=new Promise(resolve=>sockA.addEventListener('close',e=>resolve(e.code)));
-  await room.seedChat(false);await normal.seedChat(true);await test.seedChat(true);
+  stage='seed_room_chat';await room.seedChat(false);
+  stage='verify_warmed_global_chats';for(const obj of [normal,test]){const c=await obj.chatState(true);assert(c.a===A&&c.b===B&&c.reports===2,'global_chat_not_prepared')}
+  stage='pause_and_seed_outbox';
   await db.prepare('INSERT INTO privacy_account_holds VALUES(?,?)').bind(A,Date.now()).run();await room.seedOutbox();
+  stage='room_failure';
   await room.failWrites();let failed=false;try{await room.revokeHeldAccount(A)}catch(e){failed=String(e?.message||e).includes('fixture_checkpoint_failure')};assert(failed,'room_failure');
   const afterFailure=await room.inspect();assert(afterFailure.outbox.some(x=>x.id==='a'),'event_kept_on_failure');assert((await db.prepare('SELECT COUNT(*) AS n FROM player_saves WHERE player_id=?').bind(A).first()).n===1,'save_kept_on_failure');
-  await room.resumeWrites();const roomId=String(rooms.idFromName('full-flow-room'));
+  stage='room_retry';await room.resumeWrites();const roomId=String(rooms.idFromName('full-flow-room'));
   const sweep=await sweepHeldRoomSessions({db,accountId:A,pilotId:'a'.repeat(24),namespaces:['rooms'],listObjects:async()=>({objects:[{id:roomId}],cursor:null}),queryObject:async(_ns,_id,sql,params)=>room.query(sql,params),revokeRoom:async(_ns,_id,id)=>room.revokeHeldAccount(id),drainRoom:async(_ns,_id,id)=>room.drainHeldClanOutbox(id)});
   assert(sweep.passSucceeded&&sweep.needsReview&&!sweep.missions.pending&&!sweep.missions.unresolved&&!sweep.missions.unclassified,'room_retry_and_outbox:'+JSON.stringify({errors:sweep.errors,inventoryErrors:sweep.inventory.errors,missions:sweep.missions}));
   assert((await db.prepare('SELECT COUNT(*) AS n FROM clan_mission_events WHERE account_id=? AND event_id=?').bind(A,E).first()).n===1,'own_mission_saved_once');assert(await Promise.race([close,pause(2000).then(()=>0)])===1008,'a_socket_closed');
@@ -53,14 +63,14 @@ export default {async fetch(req,env){
   const otherMission=(await db.prepare('SELECT COUNT(*) AS n FROM clan_mission_events WHERE account_id=? AND event_id=?').bind(B,'00000000-0000-4000-8000-000000000022').first()).n;
   assert(state.outbox.some(x=>x.id==='b')||otherMission===1,'other_mission_preserved');
   const pong=new Promise(resolve=>sockB.addEventListener('message',e=>{try{const m=JSON.parse(e.data);if(m.type==='pong'&&m.echo===42)resolve(true)}catch{}}));sockB.send(JSON.stringify({type:'ping',time:42}));assert(await Promise.race([pong,pause(2000).then(()=>false)]),'b_alive');
-  const chats=await detachAccountChats({db,accountId:A,binding:rooms,verifiedRoomIds:[roomId]});assert(chats.passSucceeded&&!chats.coverageVerified&&!chats.readyForDeletion,'chat_detachment');
+  stage='detach_chats';const chats=await detachAccountChats({db,accountId:A,binding:rooms,verifiedRoomIds:[roomId]});assert(chats.passSucceeded&&!chats.coverageVerified&&!chats.readyForDeletion,'chat_detachment');
   for(const [obj,global] of [[room,false],[normal,true],[test,true]]){const c=await obj.chatState(global);assert(c.a==='deleted-message:a'&&c.b===B&&c.reports===2&&c.reportB===B&&(!global||c.sessionsB===1),'chat_preserved')}
-  await preserveClanInvitations(db,A,R);await removeClanMembership(db,'normal',A);await unlinkClanChatAuthor(db,A);await preserveClanMissionTotals(db,A,R);await preserveClanSharedRecords(db,A,R);
+  stage='shared_d1';await preserveClanInvitations(db,A,R);await removeClanMembership(db,'normal',A);await unlinkClanChatAuthor(db,A);await preserveClanMissionTotals(db,A,R);await preserveClanSharedRecords(db,A,R);
   await db.prepare("CREATE TRIGGER test_private_failure BEFORE DELETE ON player_saves BEGIN SELECT RAISE(ABORT,'fixture_private_failure'); END").run();let denied=false;try{await removePrivateDataStep(db,A,R)}catch{denied=true}
   assert(denied&&(await db.prepare('SELECT COUNT(*) AS n FROM player_saves WHERE player_id=?').bind(A).first()).n===1,'private_rollback');
-  await db.prepare('DROP TRIGGER test_private_failure').run();await removePrivateDataStep(db,A,R);await removePrivateDataStep(db,A,R);
+  stage='private_d1_retry';await db.prepare('DROP TRIGGER test_private_failure').run();await removePrivateDataStep(db,A,R);await removePrivateDataStep(db,A,R);
   const result=await db.prepare("SELECT (SELECT COUNT(*) FROM player_saves WHERE player_id=?) AS a_save,(SELECT COUNT(*) FROM player_saves WHERE player_id=?) AS b_save,(SELECT COUNT(*) FROM account_ship_grants WHERE player_id=?) AS b_ship,(SELECT COUNT(*) FROM player_identities WHERE player_id=?) AS a_identity,(SELECT role FROM clan_members WHERE account_id=?) AS b_role,(SELECT COUNT(*) FROM clan_retired_mission_events WHERE event_id=?) AS mission,(SELECT uses FROM gift_code_retired_uses WHERE code='CODE') AS gifts").bind(A,B,B,A,B,E).first();
   assert(result.a_save===0&&result.b_save===1&&result.b_ship===1&&result.a_identity===1&&result.b_role==='leader'&&result.mission===1&&result.gifts===1,'d1_final');
   return Response.json({ok:true,realD1:true,realSharedWorld:true,realWebSockets:true,roomFailureRetry:true,missionPreserved:true,chatsDetached:true,otherPlayerPreserved:true,privateFailureRetry:true,identityRetained:true,discoverySimulated:true,fullDeletion:false},{headers:{'cache-control':'no-store'}});
- }catch(e){return Response.json({ok:false,error:String(e?.stack||e)},{status:500,headers:{'cache-control':'no-store'}})}finally{try{sockB?.close(1000,'fixture_done')}catch{}}
+ }catch(e){return Response.json({ok:false,stage,error:String(e?.stack||e)},{status:500,headers:{'cache-control':'no-store'}})}finally{try{sockB?.close(1000,'fixture_done')}catch{}}
 }};
