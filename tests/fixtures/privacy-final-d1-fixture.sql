@@ -1,0 +1,41 @@
+-- ISOLATED FIXTURE ONLY: fixed fictitious IDs, no production endpoint.
+CREATE TABLE privacy_fixture_final_command(account_id TEXT PRIMARY KEY,request_id TEXT NOT NULL);
+CREATE TRIGGER privacy_fixture_final_check BEFORE INSERT ON privacy_fixture_final_command BEGIN
+ SELECT CASE WHEN NEW.account_id<>'00000000-0000-4000-8000-000000000001' OR NEW.request_id<>'00000000-0000-4000-8000-000000000011' THEN RAISE(ABORT,'fixture_ids_only') END;
+ SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM privacy_fixture_marker WHERE id='isolated-fixture-only') THEN RAISE(ABORT,'fixture_marker_missing') END;
+ SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM players p JOIN privacy_account_holds h ON h.player_id=p.id JOIN privacy_deletion_requests r ON r.player_id=p.id WHERE p.id=NEW.account_id AND r.request_id=NEW.request_id AND r.status='pending') THEN RAISE(ABORT,'fixture_hold_or_request_missing') END;
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM "player_saves" WHERE "player_id"=NEW.account_id) THEN RAISE(ABORT,'fixture_references_remaining:player_saves') END;
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM "player_backup_tests" WHERE "player_id"=NEW.account_id) THEN RAISE(ABORT,'fixture_references_remaining:player_backup_tests') END;
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM "player_light_backup_tests" WHERE "player_id"=NEW.account_id) THEN RAISE(ABORT,'fixture_references_remaining:player_light_backup_tests') END;
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM "save_audit" WHERE "player_id"=NEW.account_id) THEN RAISE(ABORT,'fixture_references_remaining:save_audit') END;
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM "level_history" WHERE "player_id"=NEW.account_id) THEN RAISE(ABORT,'fixture_references_remaining:level_history') END;
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM "account_ship_grants" WHERE "player_id"=NEW.account_id) THEN RAISE(ABORT,'fixture_references_remaining:account_ship_grants') END;
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM "guest_credentials" WHERE "player_id"=NEW.account_id) THEN RAISE(ABORT,'fixture_references_remaining:guest_credentials') END;
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM "gift_code_claims" WHERE "player_id"=NEW.account_id) THEN RAISE(ABORT,'fixture_references_remaining:gift_code_claims') END;
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM "gift_code_attempts" WHERE "player_id"=NEW.account_id) THEN RAISE(ABORT,'fixture_references_remaining:gift_code_attempts') END;
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM "auto_pro_balances" WHERE "player_id"=NEW.account_id) THEN RAISE(ABORT,'fixture_references_remaining:auto_pro_balances') END;
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM "auto_pro_usage" WHERE "player_id"=NEW.account_id) THEN RAISE(ABORT,'fixture_references_remaining:auto_pro_usage') END;
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM "clan_members" WHERE "account_id"=NEW.account_id) THEN RAISE(ABORT,'fixture_references_remaining:clan_members') END;
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM "clan_requests" WHERE "account_id"=NEW.account_id) THEN RAISE(ABORT,'fixture_references_remaining:clan_requests') END;
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM "clan_invitations" WHERE "account_id"=NEW.account_id OR "invited_by"=NEW.account_id) THEN RAISE(ABORT,'fixture_references_remaining:clan_invitations') END;
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM "clan_admin_actions" WHERE "actor_id"=NEW.account_id OR "target_id"=NEW.account_id) THEN RAISE(ABORT,'fixture_references_remaining:clan_admin_actions') END;
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM "clan_chat_messages" WHERE "author"=NEW.account_id) THEN RAISE(ABORT,'fixture_references_remaining:clan_chat_messages') END;
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM "clan_mission_events" WHERE "account_id"=NEW.account_id) THEN RAISE(ABORT,'fixture_references_remaining:clan_mission_events') END;
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM "clan_creation_payments" WHERE "account_id"=NEW.account_id) THEN RAISE(ABORT,'fixture_references_remaining:clan_creation_payments') END;
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM "clan_creation_receipts" WHERE "account_id"=NEW.account_id) THEN RAISE(ABORT,'fixture_references_remaining:clan_creation_receipts') END;
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM "privacy_account_rooms" WHERE "account_id"=NEW.account_id) THEN RAISE(ABORT,'fixture_references_remaining:privacy_account_rooms') END;
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM "privacy_clan_chat_commands" WHERE "account_id"=NEW.account_id) THEN RAISE(ABORT,'fixture_references_remaining:privacy_clan_chat_commands') END;
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM "privacy_private_data_commands" WHERE "account_id"=NEW.account_id) THEN RAISE(ABORT,'fixture_references_remaining:privacy_private_data_commands') END;
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM "privacy_clan_mission_commands" WHERE "account_id"=NEW.account_id) THEN RAISE(ABORT,'fixture_references_remaining:privacy_clan_mission_commands') END;
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM "privacy_clan_invitation_commands" WHERE "account_id"=NEW.account_id) THEN RAISE(ABORT,'fixture_references_remaining:privacy_clan_invitation_commands') END;
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM "privacy_clan_shared_commands" WHERE "account_id"=NEW.account_id) THEN RAISE(ABORT,'fixture_references_remaining:privacy_clan_shared_commands') END;
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM "privacy_clan_removals" WHERE "account_id"=NEW.account_id) THEN RAISE(ABORT,'fixture_references_remaining:privacy_clan_removals') END;
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM privacy_web_google_flows) THEN RAISE(ABORT,'fixture_web_flow_remaining') END;
+END;
+CREATE TRIGGER privacy_fixture_final_apply AFTER INSERT ON privacy_fixture_final_command BEGIN
+ DELETE FROM player_identities WHERE player_id=NEW.account_id;
+ DELETE FROM privacy_deletion_requests WHERE player_id=NEW.account_id AND request_id=NEW.request_id;
+ DELETE FROM privacy_account_holds WHERE player_id=NEW.account_id;
+ DELETE FROM players WHERE id=NEW.account_id;
+ DELETE FROM privacy_fixture_final_command WHERE account_id=NEW.account_id;
+END;
