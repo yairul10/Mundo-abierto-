@@ -27,6 +27,10 @@ export async function runFixtureDeletionSteps({db,verifyFixture,sweepRooms,detac
   await step('missions',()=>preserveClanMissionTotals(db,A,R),r=>r?.status==='mission_step_applied');
   await step('shared',()=>preserveClanSharedRecords(db,A,R),r=>r?.status==='shared_step_applied');
   await step('private',()=>removePrivateDataStep(db,A,R),r=>r?.status==='private_step_applied'&&r.accountDeleted===false);
+  // Check the known test room once more immediately before final identity.
+  // This reduces one window in the fixture but cannot stop later writes or
+  // prove that every historical room was discovered.
+  await step('room_review_final',verifyRooms,r=>r?.scanSucceeded===true&&Array.isArray(r.errors)&&r.errors.length===0&&Array.isArray(r.unclassified)&&r.unclassified.length===0&&Array.isArray(r.locations)&&r.locations.length===0);
   stage='fixture_identity';if(!await safe())throw Error('fixture_hold_or_request_missing');
   const result=await finishIdentity();if(result?.status!=='fixture_identity_removed')throw Error('fixture_identity_failed');completed.push(stage);
   return {status:'fixture_complete',completed,productionReady:false};
