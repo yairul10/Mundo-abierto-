@@ -14,14 +14,15 @@ const related=new Set(['chat_originals','chat_translations']);
 const neutral=new Set(['chat_translation_budget','pvp_rooms','coop_rooms','sqlite_sequence','_cf_KV']);
 const objectPattern=/^[a-f0-9]{64}$/i;
 const identityPattern=/^[a-f0-9-]{36}$/i,pilotPattern=/^[a-f0-9]{24}$/i;
-export async function inventoryRooms({namespaces,accountId,pilotId,listObjects,queryObject,knownObjects=[]}){
+export async function inventoryRooms({namespaces,accountId,pilotId,listObjects,queryObject,knownObjects=[],maxPagesPerNamespace=1000}){
  if(!Array.isArray(namespaces)||!namespaces.length||new Set(namespaces).size!==namespaces.length||
-    !identityPattern.test(accountId||'')||!pilotPattern.test(pilotId||'')||typeof listObjects!=='function'||typeof queryObject!=='function'||!Array.isArray(knownObjects)||knownObjects.some(o=>!namespaces.includes(o?.namespace)||!objectPattern.test(o?.objectId||'')))throw Error('invalid_inventory_input');
+    !identityPattern.test(accountId||'')||!pilotPattern.test(pilotId||'')||typeof listObjects!=='function'||typeof queryObject!=='function'||!Array.isArray(knownObjects)||!Number.isSafeInteger(maxPagesPerNamespace)||maxPagesPerNamespace<1||maxPagesPerNamespace>10000||knownObjects.some(o=>!namespaces.includes(o?.namespace)||!objectPattern.test(o?.objectId||'')))throw Error('invalid_inventory_input');
  const report={locations:[],unclassified:[],related:[],errors:[],objectsChecked:0};
  const listed=new Set();
  for(const namespace of namespaces){
-  let cursor=null;const seenCursors=new Set(),seenObjects=new Set();
+  let cursor=null,pages=0;const seenCursors=new Set(),seenObjects=new Set();
   for(;;){
+   if(pages++>=maxPagesPerNamespace){report.errors.push({namespace,stage:'page_limit'});break}
    let page;try{page=await listObjects(namespace,cursor)}catch{report.errors.push({namespace,stage:'list'});break}
    if(!page||!Array.isArray(page.objects)){report.errors.push({namespace,stage:'invalid_page'});break}
    for(const obj of page.objects){
@@ -37,7 +38,7 @@ export async function inventoryRooms({namespaces,accountId,pilotId,listObjects,q
       if(neutral.has(name)||name.startsWith('sqlite_')||name.startsWith('_cf_'))continue;
       let sql,params;
       if(Object.hasOwn(direct,name)){
-       const cols=direct[name];sql=`SELECT COUNT(*) AS n FROM "${name}" WHERE `+cols.map(c=>`"${c}" IN (?,?)`).join(' OR ');params=cols.flatMap(()=>[accountId,pilotId]);
+       const cols=direct[name];sql=`SELECT COUNT(*) AS n FROM "${name}" WHERE `+cols.map(c=>`(instr(lower(CAST("${c}" AS TEXT)),lower(?))>0 OR instr(lower(CAST("${c}" AS TEXT)),lower(?))>0)`).join(' OR ');params=cols.flatMap(()=>[accountId,pilotId]);
       }else if(Object.hasOwn(jsonTables,name)){
        const col=jsonTables[name];
        const invalid=await queryObject(namespace,objectId,`SELECT COUNT(*) AS n FROM "${name}" WHERE NOT json_valid("${col}")`,[]);
@@ -45,7 +46,7 @@ export async function inventoryRooms({namespaces,accountId,pilotId,listObjects,q
        if(invalid[0].n){report.errors.push({namespace,objectId,table:name,stage:'invalid_json'});continue}
        // Identifiers can be JSON property names as well as values: for example,
        // contribution and presence maps use the player ID as an object key.
-       sql=`SELECT COUNT(*) AS n FROM "${name}" WHERE json_valid("${col}") AND EXISTS (SELECT 1 FROM json_tree("${col}") WHERE (type='text' AND value IN (?,?)) OR (typeof(key)='text' AND key IN (?,?)))`;params=[accountId,pilotId,accountId,pilotId];
+       sql=`SELECT COUNT(*) AS n FROM "${name}" WHERE json_valid("${col}") AND EXISTS (SELECT 1 FROM json_tree("${col}") WHERE (type='text' AND (instr(lower(value),lower(?))>0 OR instr(lower(value),lower(?))>0)) OR (typeof(key)='text' AND (instr(lower(key),lower(?))>0 OR instr(lower(key),lower(?))>0)))`;params=[accountId,pilotId,accountId,pilotId];
       }else{report.unclassified.push({namespace,objectId,table:name});continue}
       const rows=await queryObject(namespace,objectId,sql,params);
       if(!Array.isArray(rows)||rows.length!==1||!Number.isSafeInteger(rows[0].n)||rows[0].n<0)throw Error('invalid_count');
@@ -73,3 +74,4 @@ export async function inventoryRooms({namespaces,accountId,pilotId,listObjects,q
  // that every piece of personal data has been located.
  return report;
 }
+
