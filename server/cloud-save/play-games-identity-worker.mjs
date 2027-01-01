@@ -2,6 +2,8 @@ import {giftRoute} from '../gift-codes/routes.mjs';
 import {createDeletionRequest} from '../privacy/deletion-request.mjs';
 import {accountAvailable} from '../privacy/account-availability.mjs';
 import {webDeletionHttp} from '../privacy/web-google-http.mjs';
+import {authorizePrivacyReviewer} from '../privacy/reviewer-authorization.mjs';
+import {reviewFinalIdentity} from '../privacy/final-identity-review.mjs';
 // Cosmos Legacy Google Play Games identity endpoint.
 // Deploy as a separate Cloudflare Worker with D1 DB, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and SESSION_SIGNING_KEY bindings.
 // Do not deploy over the existing guest backup Worker without routing review.
@@ -42,10 +44,27 @@ export default {
   if(request.method==='OPTIONS'&&origins.has(origin))return new Response(null,{status:204,headers:{'access-control-allow-origin':origin,'access-control-allow-methods':'GET,PUT,POST,OPTIONS','access-control-allow-headers':'Content-Type,Authorization','vary':'Origin'}});
   if(origin&&!origins.has(origin))return reply({error:'origin_not_allowed'},403);
   const pathname=new URL(request.url).pathname;
-  if(!['/v1/play-games/session','/v1/play-games/save','/v1/play-games/me','/v1/privacy/deletion-request','/v1/gifts/admin','/v1/gifts/claims','/v1/gifts/redeem'].includes(pathname))return reply({error:'not_found'},404,origin);
+  if(!['/v1/play-games/session','/v1/play-games/save','/v1/play-games/me','/v1/privacy/deletion-request','/v1/privacy/review/preflight','/v1/gifts/admin','/v1/gifts/claims','/v1/gifts/redeem'].includes(pathname))return reply({error:'not_found'},404,origin);
   if(!env.DB||!env.GOOGLE_CLIENT_ID||!env.GOOGLE_CLIENT_SECRET||!env.SESSION_SIGNING_KEY)return reply({error:'not_configured'},503,origin);
   const bodyLimit=pathname==='/v1/play-games/save'&&request.method==='PUT'?MAX_SAVE_BYTES:65536;
   if(Number(request.headers.get('content-length')||0)>bodyLimit)return reply({error:'too_large'},413,origin);
+  if(pathname==='/v1/privacy/review/preflight'){
+   // Disabled by default. This is a read-only preflight, not a deletion or
+   // an endpoint for message/report contents. Never log its request body.
+   if(env.PRIVACY_REVIEW_ENABLED!=='true')return reply({error:'not_found'},404,origin);
+   if(request.method!=='POST')return reply({error:'method_not_allowed'},405,origin);
+   const reviewer=await authorizePrivacyReviewer({request,env,verifySession:activeSession});
+   if(!reviewer.allowed)return reply({error:reviewer.error},reviewer.status,origin);
+   let input;try{const raw=await readSaveBody(request);if(new TextEncoder().encode(raw).length>8192)throw Error('too_large');input=JSON.parse(raw)}catch{return reply({error:'invalid_request'},400,origin)}
+   if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==1||typeof input.reference!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(input.reference))return reply({error:'invalid_request'},400,origin);
+   try{
+    const session=typeof env.DB.withSession==='function'?env.DB.withSession('first-primary'):env.DB;
+    const pending=await session.prepare("SELECT player_id FROM privacy_deletion_requests WHERE request_id=? AND status='pending'").bind(input.reference).first();
+    if(!pending?.player_id)return reply({error:'request_not_found'},404,origin);
+    const review=await reviewFinalIdentity({db:session,accountId:pending.player_id,requestId:input.reference});
+    return reply(review,200,origin);
+   }catch{return reply({error:'service_unavailable'},503,origin)}
+  }
   if(pathname==='/v1/privacy/deletion-request'){
    if(request.method!=='POST')return reply({error:'method_not_allowed'},405,origin);
    const auth=await activeSession(request,env);if(auth.error)return reply({error:auth.error},auth.status,origin);const {playerId}=auth;
@@ -132,3 +151,4 @@ export default {
   }catch{return reply({error:'service_unavailable'},503,origin)}
  }
 };
+
