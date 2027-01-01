@@ -11,7 +11,7 @@ const direct={
 const jsonTables={shared_world:'data',matchmaking_state:'data',clan_mission_outbox:'event',clan_wars:'data'};
 // These tables can contain content linked indirectly to another table. Any
 // retained rows require review even if no direct identifier is found.
-const related=new Set(['chat_originals','chat_translations']);
+const related=new Set(['chat_originals','chat_translations','privacy_room_chat_manifest']);
 const neutral=new Set(['chat_translation_budget','pvp_rooms','coop_rooms','sqlite_sequence']);
 const objectPattern=/^[a-f0-9]{64}$/i;
 const identityPattern=/^[a-f0-9-]{36}$/i,pilotPattern=/^[a-f0-9]{24}$/i;
@@ -44,6 +44,7 @@ export async function inventoryRooms({namespaces,accountId,pilotId,listObjects,q
        const rows=await queryObject(namespace,objectId,`SELECT COUNT(*) AS n FROM "${name}"`,[]);
        if(!Array.isArray(rows)||rows.length!==1||!Number.isSafeInteger(rows[0]?.n)||rows[0].n<0)throw Error('invalid_count');
        if(rows[0].n)report.related.push({namespace,objectId,table:name,count:rows[0].n});
+       if(!Object.hasOwn(direct,name))continue;
       }
       if(neutral.has(name)||name.startsWith('sqlite_')||name.startsWith('_cf_'))continue;
       let sql,params;
