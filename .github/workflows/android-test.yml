@@ -15,6 +15,7 @@ on:
       - 'server/cloud-save/**'
       - 'server/gift-codes/**'
       - 'server/auto-time/**'
+      - 'server/privacy/**'
       - '.github/workflows/android-test.yml'
 permissions:
   contents: read
@@ -33,6 +34,9 @@ jobs:
       - name: Comprobar combate, escalado y hangar
         working-directory: .
         run: node --test tests/*.test.mjs server/gift-codes/*.test.mjs server/auto-time/*.test.mjs server/pvp/combat.test.mjs server/pvp/world-rules.test.mjs server/pvp/skills.test.mjs server/pvp/chat.test.mjs server/pvp/chat-language.test.mjs server/pvp/account.test.mjs server/pvp/client-version.test.mjs server/pvp/zones-duels.test.mjs server/pvp/shared-world.test.mjs
+      - name: Comprobar privacidad y solicitudes de eliminación
+        working-directory: .
+        run: node --test server/privacy/*.test.mjs
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -71,4 +75,5 @@ jobs:
           path: mobile/test-app/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
 

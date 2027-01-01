@@ -23,7 +23,7 @@ function fixture(){
 }
 test('visita todas las salas listadas, incluso si el guardado no refleja la sesión abierta',async()=>{
  const f=fixture(),r=await sweepHeldRoomSessions(f);
- assert.equal(r.passSucceeded,true);assert.equal(r.needsReview,true);assert.equal(r.roomsAttempted,3);assert.equal(r.socketsClosed,3);assert.equal(r.inventory.locations.length,1);
+ assert.equal(r.passSucceeded,false);assert.ok(r.inventory.errors.some(e=>e.stage==='volatile_object_not_inspected'));assert.equal(r.needsReview,true);assert.equal(r.roomsAttempted,3);assert.equal(r.socketsClosed,3);assert.equal(r.inventory.locations.length,1);
  for(const room of f.rooms){assert.equal(room.sockets[0].closed,true);assert.equal(room.sockets[1].closed,false);assert.equal(room.world.players[1].connected,true)}
 });
 test('una cuenta sin pausa no inicia búsqueda ni cierre',async()=>{
@@ -44,7 +44,7 @@ test('si se retira la pausa durante el recorrido informa error sin cerrar esa sa
 test('el adaptador dirige el cierre de cada objeto enumerado hacia su RPC interno',async()=>{
  const f=fixture(),original=f.revokeRoom;
  f.revokeRoom=createRoomRevoker({rooms:{idFromString(id){return id},get(id){return {revokeHeldAccount(account){return original('rooms',id,account)}}}}});
- const r=await sweepHeldRoomSessions(f);assert.equal(r.roomsAttempted,3);assert.equal(r.socketsClosed,3);assert.equal(r.passSucceeded,true);assert.deepEqual(f.calls,ids);
+ const r=await sweepHeldRoomSessions(f);assert.equal(r.roomsAttempted,3);assert.equal(r.socketsClosed,3);assert.equal(r.passSucceeded,false);assert.ok(r.inventory.errors.some(e=>e.stage==='volatile_object_not_inspected'));assert.deepEqual(f.calls,ids);
 });
 test('intenta cerrar una sala conocida aunque la API no la enumere',async()=>{
  const f=fixture();f.knownObjects=[{namespace:'rooms',objectId:ids[2]}];f.listObjects=async()=>({objects:[{id:ids[0]}],cursor:null});
@@ -60,7 +60,7 @@ test('desconecta antes de revisar misiones de cada sala y mantiene la revisión 
  f.drainRoom=async(ns,id,account)=>{assert.ok(f.calls.includes(id));assert.equal(account,accountId);visited.push(id);return {saved:1,pending:0,unresolved:0,unclassified:0,holdLost:false,needsReview:true}};
  const result=await sweepHeldRoomSessions(f);
  assert.deepEqual(visited,ids);assert.equal(result.missions.saved,3);assert.equal(result.missions.roomsAttempted,3);
- assert.equal(result.passSucceeded,true);assert.equal(result.needsReview,true);assert.equal(result.inventory.coverageVerified,false);
+ assert.equal(result.passSucceeded,false);assert.ok(result.inventory.errors.some(e=>e.stage==='volatile_object_not_inspected'));assert.equal(result.needsReview,true);assert.equal(result.inventory.coverageVerified,false);
 });
 test('no vacía una sala cuyo cierre falló e informa eventos pendientes u objetos inaccesibles',async()=>{
  const f=fixture(),original=f.revokeRoom;f.revokeRoom=async(ns,id,a)=>{if(id===ids[0])throw Error('offline');return original(ns,id,a)};
@@ -76,3 +76,4 @@ test('el adaptador de misiones solo alcanza espacios y salas explícitamente per
  await assert.rejects(drain('other',ids[0],accountId),/invalid_room_target/);
  await assert.rejects(drain('rooms','bad',accountId),/invalid_room_target/);
 });
+
