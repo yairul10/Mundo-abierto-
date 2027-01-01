@@ -22,6 +22,7 @@ import {removeFixedFixtureIdentity} from './fixtures/privacy-final-identity-fixt
 import {runFixtureDeletion} from './fixtures/privacy-deletion-coordinator.mjs';
 import {inventoryRooms} from '../server/privacy/room-inventory.mjs';
 import {removeHeldRoomPresence} from '../server/privacy/room-presence-step.mjs';
+import {stageHeldRoomChat} from '../server/privacy/room-chat-manifest.mjs';
 
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 function fixture(){
@@ -202,7 +203,7 @@ test('coordinador ficticio se detiene en cada fallo y completa un reintento sin 
   const revoke=()=>revokeHeldRoomSessions({db,accountId:id(1),world,sockets,save(){if(failSave)throw Error('fixture_failure');savedTicket=world.players[0].token},async disconnect(){}});
   const sweepRooms=()=>sweepHeldRoomSessions({db,accountId:id(1),pilotId:pilot,namespaces:['rooms'],listObjects:async()=>({objects:[{id:roomId}],cursor:null}),queryObject:async(_n,_id,q,args)=>stores[0].prepare(q).all(...args).map(x=>({...x})),revokeRoom:revoke,drainRoom:async()=>{drains++;return drainKnownClanOutbox({ctx:contexts[0],db,accountId:id(1)})}});
   const binding={idFromName:n=>n.endsWith('-test')?globalIds[1]:globalIds[0],idFromString:x=>x,get:objectId=>{
-   if(objectId===roomId)return {detachHeldRoomChat:accountId=>detachHeldRoomChat({ctx:contexts[0],db,accountId,world,sockets,save(){},async disconnect(){}})};
+   if(objectId===roomId)return {detachHeldRoomChat:accountId=>detachHeldRoomChat({ctx:contexts[0],db,accountId,world,getWorld:()=>world,sockets,getSockets:()=>sockets,save(){},async disconnect(){},beforeDetach:()=>stageHeldRoomChat({ctx:contexts[0],db,accountId,requestId:id(11),getWorld:()=>world,getSockets:()=>sockets})})};
    const i=globalIds.indexOf(objectId);if(i<0)throw Error('unknown_fixture_room');return {detachHeldGlobalChat:accountId=>revokeHeldGlobalChat({ctx:contexts[i+1],db,accountId,detachIdentity:true})};
   }};
   const detachChats=()=>detachAccountChats({db,accountId:id(1),binding,verifiedRoomIds:[roomId]});
@@ -229,6 +230,11 @@ test('coordinador ficticio se detiene en cada fallo y completa un reintento sin 
   // not yet wired to the real SharedWorld Durable Object.
   const removed=await removeHeldRoomPresence({ctx:contexts[0],db,accountId:id(1),getWorld:()=>world,getSockets:()=>sockets,persist:next=>{stores[0].prepare('UPDATE shared_world SET data=?').run(JSON.stringify(next));world=next}});
   assert.equal(removed.status,'presence_removed');assert.equal(world.players[0].accountId,id(2));
+  result=await run();assert.equal(result.status,'blocked');assert.equal(result.stage,'room_review');
+  assert.equal(stores[0].prepare('SELECT COUNT(*) n FROM privacy_room_chat_manifest').get().n,3);
+  assert.ok(sql.prepare('SELECT 1 FROM player_identities WHERE player_id=?').get(id(1)));
+  // Test-only stand-in for a future authorized content-review procedure.
+  stores[0].exec('DELETE FROM privacy_room_chat_manifest');
   // Even without a direct ID match, retained shared text needs review.
   stores[0].prepare('INSERT INTO chat_originals(message_id,text,name) VALUES(?,?,?)').run('fixture-review','texto ficticio','Cuenta eliminada');
   result=await run();assert.equal(result.status,'blocked');assert.equal(result.stage,'room_review');
