@@ -12,8 +12,20 @@ async function tokenFor(id){
 function fixture(){
  const sql=new DatabaseSync(':memory:');sql.exec('CREATE TABLE players(id TEXT PRIMARY KEY,display_name TEXT)');sql.exec(readFileSync(new URL('../server/privacy/0001-deletion-requests.sql',import.meta.url),'utf8'));sql.exec(readFileSync(new URL('../server/privacy/0003-account-holds.sql',import.meta.url),'utf8'));sql.prepare('INSERT INTO players(id) VALUES(?)').run(player);
  const DB={prepare(q){return {bind(...args){return {async run(){return sql.prepare(q).run(...args)},async first(){return sql.prepare(q).get(...args)||null}}}}}};
- return {sql,env:{DB,GOOGLE_CLIENT_ID:'test',GOOGLE_CLIENT_SECRET:'test',SESSION_SIGNING_KEY:secret}};
+ return {sql,env:{DB,GOOGLE_CLIENT_ID:'test',GOOGLE_CLIENT_SECRET:'test',SESSION_SIGNING_KEY:secret,PRIVACY_DELETION_REQUESTS_ENABLED:'true'}};
 }
+test('solicitudes desactivadas por defecto no escriben datos',async()=>{
+ const {sql,env}=fixture(),url='https://test.invalid/v1/privacy/deletion-request';
+ const call=()=>worker.fetch(new Request(url,{method:'POST',headers:{authorization:'Bearer '+token}}),env);
+ const token=await tokenFor(player);
+ for(const flag of [undefined,'false','TRUE']){
+  env.PRIVACY_DELETION_REQUESTS_ENABLED=flag;
+  const response=await call();assert.equal(response.status,503);assert.equal((await response.json()).error,'request_unavailable');
+  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM privacy_deletion_requests').get().n,0);
+ }
+ env.PRIVACY_DELETION_REQUESTS_ENABLED='true';assert.equal((await call()).status,200);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM privacy_deletion_requests').get().n,1);
+});
 test('solo la sesión autenticada determina la cuenta que solicita',async()=>{
  const {sql,env}=fixture(),valid=await tokenFor(player),url='https://test.invalid/v1/privacy/deletion-request';
  const send=(token,body)=>worker.fetch(new Request(url,{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(body)}),env);
@@ -84,3 +96,4 @@ test('una cuenta activa puede crear y actualizar su guardado en SQLite',async()=
  const stored=sql.prepare('SELECT revision,payload FROM player_saves WHERE player_id=?').get(player);assert.equal(stored.revision,2);assert.equal(JSON.parse(stored.payload).level,2);
  sql.prepare('INSERT INTO privacy_account_holds VALUES(?,?)').run(player,1);assert.equal((await save(2,3)).status,401);assert.equal(sql.prepare('SELECT revision FROM player_saves WHERE player_id=?').get(player).revision,2);
 });
+

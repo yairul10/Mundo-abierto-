@@ -66,6 +66,8 @@ export default {
    }catch{return reply({error:'service_unavailable'},503,origin)}
   }
   if(pathname==='/v1/privacy/deletion-request'){
+   // Keep requests disabled until the full support and deletion process is ready.
+   if(env.PRIVACY_DELETION_REQUESTS_ENABLED!=='true')return reply({error:'request_unavailable'},503,origin);
    if(request.method!=='POST')return reply({error:'method_not_allowed'},405,origin);
    const auth=await activeSession(request,env);if(auth.error)return reply({error:auth.error},auth.status,origin);const {playerId}=auth;
    try{return reply(await createDeletionRequest(env.DB,playerId),200,origin)}

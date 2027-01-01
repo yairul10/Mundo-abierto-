@@ -16,10 +16,10 @@ Que se puedan consultar las versiones y un marcador no prueba que el retroceso v
 
 ## Bloqueos antes de preparar un despliegue
 
-- Identificar el paquete completo y sus dependencias, incluyendo el punto de entrada compuesto para identidad/regalos/respaldo y el Worker PvP con sus objetos y configuración. La comprobación local de importaciones estáticas encontró 14 archivos para el primero y 2 para el respaldo anterior, sin archivos ausentes en esa copia parcial; no comprueba imports dinámicos, empaquetado o compatibilidad Cloudflare. El archivo de entrada PvP no estaba en la copia local parcial y su paquete no se comprobó allí.
+- Identificar el paquete completo y sus dependencias, incluyendo el punto de entrada compuesto para identidad/regalos/respaldo y el Worker PvP con sus objetos y configuración. La comprobación local de importaciones estáticas encontró 14 archivos para el primero y 2 para el respaldo anterior, sin archivos ausentes en esa copia parcial; no comprueba imports dinámicos, empaquetado o compatibilidad Cloudflare. Se examinó después el grafo de importaciones literales de PvP desde el árbol GitHub del commit 87da4f6: 62 rutas de archivo distintas más una referencia con parámetro; la comprobación no produce un paquete ni valida imports calculados.
 - Revisar bindings, secretos existentes sin exponerlos, fechas de compatibilidad, servicios y Durable Objects. Verificar cómo se conservarán al cargar cada versión; no sustituir configuración a ciegas.
 - Revisar por separado las 12 migraciones y sus interacciones con datos existentes. La 0003 crea la tabla de pausas necesaria para los Workers candidatos; la 0005 cambia el trigger de códigos y registra usos retirados. No iniciar pausas ni retiros de canjes mientras existan versiones incompatibles.
-- El endpoint de solicitud de eliminación del candidato se expondría al desplegarlo; no hay un interruptor general para esa ruta. Definir cómo mantenerla fuera del alcance público hasta que la atención y el procedimiento de eliminación real sean operativos.
+- La solicitud desde el juego requiere ahora PRIVACY_DELETION_REQUESTS_ENABLED exactamente igual a 'true'; por defecto responde 503 sin crear la solicitud. La verificación web tiene un interruptor independiente (PRIVACY_WEB_VERIFICATION_ENABLED): no asumir que el primero la desactiva. Mantener ambos desactivados hasta tener canales y atención listos y probar su configuración real.
 - Acordar una ventana de cambio y una estrategia de preservación de datos y recuperación probada en infraestructura aislada, incluidos Durable Objects. Verificar el estado de la aplicación Android y el método para detenerse de forma controlada. No afirmar que el borrado real está listo.
 
 ## Secuencia preliminar y puntos de parada
@@ -42,3 +42,11 @@ El orden exacto de los tres Workers, la publicación de solicitudes y las compro
 ## Evidencia y límites
 
 Las pruebas ya realizadas usaron datos ficticios locales o infraestructura aislada; no prueban una actualización completa, recuperación en producción, Google real ni el borrado integral de una cuenta real. Esta revisión no modificó producción y no generó una app nueva.
+
+## Control de solicitudes y revisión de dependencias PvP
+
+Se añadió un control deshabilitado por defecto a /v1/privacy/deletion-request: con el valor ausente, false o TRUE responde 503 y no registra una solicitud; solo la cadena exacta true permite llegar al flujo autenticado. Esto no deshabilita el flujo web, que tiene su propia configuración, ni completa una eliminación. Pasaron 20 pruebas locales seleccionadas de solicitudes, enrutamiento, respaldos y códigos, con identidades y bases ficticias. No se desplegó ni se probó el interruptor en Cloudflare o Android.
+
+Se recorrieron las importaciones literales accesibles desde server/pvp/worker.mjs del árbol GitHub 87da4f6: 62 rutas de archivos distintas presentes en el árbol y un identificador de importación adicional js/damage-boosters.js?v=478 desde js/booster-purchases.js. El archivo sin parámetro existe; aún debe verificarse cómo se resuelve ese parámetro al empaquetar para Workers. La única importación externa identificada fue cloudflare:workers. Esta búsqueda por texto no detecta imports calculados ni demuestra que el paquete compile o funcione.
+
+Los bindings actuales consultados de PvP usan LOBBIES con clase ArenaLobby y ROOMS con clase ArenaRoom; el Worker candidato exporta ambas clases. Su coincidencia de nombres no demuestra compatibilidad de estado, migraciones o despliegue. Falta generar y validar el paquete completo en un entorno aislado, con configuración equivalente y sin alterar los namespaces existentes. No se modificaron los servicios ni la base de producción.
