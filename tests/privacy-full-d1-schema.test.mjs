@@ -23,6 +23,7 @@ import {runFixtureDeletion} from './fixtures/privacy-deletion-coordinator.mjs';
 import {inventoryRooms} from '../server/privacy/room-inventory.mjs';
 import {removeHeldRoomPresence} from '../server/privacy/room-presence-step.mjs';
 import {stageHeldRoomChat} from '../server/privacy/room-chat-manifest.mjs';
+import {inspectFixtureChatReview,completeFixtureChatReview} from './fixtures/privacy-room-manual-review.mjs';
 
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 function fixture(){
@@ -233,8 +234,15 @@ test('coordinador ficticio se detiene en cada fallo y completa un reintento sin 
   result=await run();assert.equal(result.status,'blocked');assert.equal(result.stage,'room_review');
   assert.equal(stores[0].prepare('SELECT COUNT(*) n FROM privacy_room_chat_manifest').get().n,3);
   assert.ok(sql.prepare('SELECT 1 FROM player_identities WHERE player_id=?').get(id(1)));
-  // Test-only stand-in for a future authorized content-review procedure.
-  stores[0].exec('DELETE FROM privacy_room_chat_manifest');
+  // Simulated preserve decisions, limited to the in-memory fixture. The proof
+  // DB and room DB are separate; no cross-system atomicity is claimed.
+  const review=inspectFixtureChatReview(stores[0],sql);
+  const beforeMessages=stores[0].prepare('SELECT * FROM chat_messages ORDER BY id').all();
+  const beforeReports=stores[0].prepare('SELECT * FROM chat_reports ORDER BY id').all();
+  const decisions=review.items.map(({kind,id})=>({kind,id,decision:'preserve'}));
+  assert.equal(completeFixtureChatReview(stores[0],review,decisions,sql).referencesRemoved,3);
+  assert.deepEqual(stores[0].prepare('SELECT * FROM chat_messages ORDER BY id').all(),beforeMessages);
+  assert.deepEqual(stores[0].prepare('SELECT * FROM chat_reports ORDER BY id').all(),beforeReports);
   // Even without a direct ID match, retained shared text needs review.
   stores[0].prepare('INSERT INTO chat_originals(message_id,text,name) VALUES(?,?,?)').run('fixture-review','texto ficticio','Cuenta eliminada');
   result=await run();assert.equal(result.status,'blocked');assert.equal(result.stage,'room_review');

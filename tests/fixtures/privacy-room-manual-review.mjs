@@ -2,11 +2,13 @@
 // This is not an authentication scheme or an operator interface.
 import {DatabaseSync} from 'node:sqlite';
 const A='00000000-0000-4000-8000-000000000001',R='00000000-0000-4000-8000-000000000011';
-function guard(sql){
- if(!(sql instanceof DatabaseSync))throw Error('fixture_database_required');
- const dbs=sql.prepare('PRAGMA database_list').all();if(dbs.length!==1||dbs[0].name!=='main'||dbs[0].file!=='')throw Error('in_memory_fixture_required');
- if(!sql.prepare("SELECT 1 FROM privacy_fixture_marker WHERE id='isolated-fixture-only'").get())throw Error('fixture_marker_required');
- if(!sql.prepare("SELECT 1 FROM privacy_account_holds h JOIN privacy_deletion_requests r ON r.player_id=h.player_id WHERE h.player_id=? AND r.request_id=? AND r.status='pending'").get(A,R))throw Error('fixture_hold_or_request_missing');
+function guard(sql,proof){
+ for(const db of [sql,proof]){
+  if(!(db instanceof DatabaseSync))throw Error('fixture_database_required');
+  const dbs=db.prepare('PRAGMA database_list').all();if(dbs.length!==1||dbs[0].name!=='main'||dbs[0].file!=='')throw Error('in_memory_fixture_required');
+ }
+ if(!proof.prepare("SELECT 1 FROM privacy_fixture_marker WHERE id='isolated-fixture-only'").get())throw Error('fixture_marker_required');
+ if(!proof.prepare("SELECT 1 FROM privacy_account_holds h JOIN privacy_deletion_requests r ON r.player_id=h.player_id WHERE h.player_id=? AND r.request_id=? AND r.status='pending'").get(A,R))throw Error('fixture_hold_or_request_missing');
 }
 function snapshot(sql){
  const refs=sql.prepare('SELECT kind,item_id FROM privacy_room_chat_manifest WHERE request_id=? ORDER BY kind,item_id').all(R);
@@ -26,11 +28,11 @@ function snapshot(sql){
   throw Error('fixture_unknown_kind');
  });
 }
-export function inspectFixtureChatReview(sql){guard(sql);return {requestId:R,items:snapshot(sql),fixtureOnly:true};}
-export function completeFixtureChatReview(sql,review,decisions){
- guard(sql);if(!review||review.requestId!==R||review.fixtureOnly!==true||!Array.isArray(review.items)||!Array.isArray(decisions))throw Error('invalid_fixture_review');
+export function inspectFixtureChatReview(sql,proof=sql){guard(sql,proof);return {requestId:R,items:snapshot(sql),fixtureOnly:true};}
+export function completeFixtureChatReview(sql,review,decisions,proof=sql){
+ guard(sql,proof);if(!review||review.requestId!==R||review.fixtureOnly!==true||!Array.isArray(review.items)||!Array.isArray(decisions))throw Error('invalid_fixture_review');
  sql.exec('BEGIN IMMEDIATE');try{
-  guard(sql);const current=snapshot(sql);
+  guard(sql,proof);const current=snapshot(sql);
   if(JSON.stringify(current)!==JSON.stringify(review.items))throw Error('fixture_review_stale');
   const expected=new Set(current.map(x=>x.kind+'\0'+x.id));
   const seen=new Set();for(const d of decisions){const k=d?.kind+'\0'+d?.id;if(!expected.has(k)||seen.has(k)||d?.decision!=='preserve')throw Error('fixture_decision_invalid');seen.add(k)}
