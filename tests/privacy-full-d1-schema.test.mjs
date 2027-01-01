@@ -229,6 +229,11 @@ test('coordinador ficticio se detiene en cada fallo y completa un reintento sin 
   // not yet wired to the real SharedWorld Durable Object.
   const removed=await removeHeldRoomPresence({ctx:contexts[0],db,accountId:id(1),getWorld:()=>world,getSockets:()=>sockets,persist:next=>{stores[0].prepare('UPDATE shared_world SET data=?').run(JSON.stringify(next));world=next}});
   assert.equal(removed.status,'presence_removed');assert.equal(world.players[0].accountId,id(2));
+  // Even without a direct ID match, retained shared text needs review.
+  stores[0].prepare('INSERT INTO chat_originals(message_id,text,name) VALUES(?,?,?)').run('fixture-review','texto ficticio','Cuenta eliminada');
+  result=await run();assert.equal(result.status,'blocked');assert.equal(result.stage,'room_review');
+  assert.ok(sql.prepare('SELECT 1 FROM player_identities WHERE player_id=?').get(id(1)));
+  stores[0].prepare('DELETE FROM chat_originals WHERE message_id=?').run('fixture-review');
   sql.exec("CREATE TRIGGER fixture_private_failure BEFORE DELETE ON player_saves BEGIN SELECT RAISE(ABORT,'fixture'); END");
   result=await run();assert.equal(result.status,'blocked');assert.equal(result.stage,'private');assert.ok(sql.prepare('SELECT 1 FROM player_saves WHERE player_id=?').get(id(1)));assert.ok(sql.prepare('SELECT 1 FROM player_identities WHERE player_id=?').get(id(1)));
   sql.exec('DROP TRIGGER fixture_private_failure');sql.exec("CREATE TRIGGER fixture_identity_failure BEFORE DELETE ON players BEGIN SELECT RAISE(ABORT,'fixture'); END");

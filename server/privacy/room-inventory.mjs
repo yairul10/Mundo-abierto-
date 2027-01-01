@@ -1,15 +1,16 @@
 // Read-only inventory prototype. It must not be used as proof of complete
 // deletion: historic schemas and unclassified tables require review.
 const direct={
- boss_rewards:['player_id'],chat_messages:['author'],chat_reports:['reporter'],
- chat_blocks:['owner','target'],chat_sanctions:['target'],chat_audit:['actor','target'],
+ boss_rewards:['player_id'],chat_messages:['author','name','text'],chat_reports:['reporter','reason'],
+ chat_originals:['name','text'],chat_translations:['text'],
+ chat_blocks:['owner','target'],chat_sanctions:['target','reason'],chat_audit:['actor','target'],
  global_chat_sessions:['id'],pvp_results:['winner','victim'],pvp_ranking:['player_id'],
  legacy_account_links:['legacy_id','account_player_id'],arena_points:['account_id'],war_presence:['account_id'],
  arena_receipts:['account_id'],coop_members:['account_id']
 };
 const jsonTables={shared_world:'data',matchmaking_state:'data',clan_mission_outbox:'event',clan_wars:'data'};
-// These tables can contain content linked indirectly to another table. Their
-// presence is flagged even when no direct account identifier can be searched.
+// These tables can contain content linked indirectly to another table. Any
+// retained rows require review even if no direct identifier is found.
 const related=new Set(['chat_originals','chat_translations']);
 const neutral=new Set(['chat_translation_budget','pvp_rooms','coop_rooms','sqlite_sequence']);
 const objectPattern=/^[a-f0-9]{64}$/i;
@@ -39,19 +40,25 @@ export async function inventoryRooms({namespaces,accountId,pilotId,listObjects,q
       // Cloudflare's hidden KV storage cannot be inspected using SQL. Do not
       // silently classify it as empty or neutral even if sqlite_master lists it.
       if(name.toLowerCase()==='__cf_kv'||name.toLowerCase()==='_cf_kv'){report.unclassified.push({namespace,objectId,table:name});continue}
-      if(related.has(name)){report.related.push({namespace,objectId,table:name});continue}
+      if(related.has(name)){
+       const rows=await queryObject(namespace,objectId,`SELECT COUNT(*) AS n FROM "${name}"`,[]);
+       if(!Array.isArray(rows)||rows.length!==1||!Number.isSafeInteger(rows[0]?.n)||rows[0].n<0)throw Error('invalid_count');
+       if(rows[0].n)report.related.push({namespace,objectId,table:name,count:rows[0].n});
+      }
       if(neutral.has(name)||name.startsWith('sqlite_')||name.startsWith('_cf_'))continue;
       let sql,params;
       if(Object.hasOwn(direct,name)){
-       const cols=direct[name];sql=`SELECT COUNT(*) AS n FROM "${name}" WHERE `+cols.map(c=>`(instr(lower(CAST("${c}" AS TEXT)),lower(?))>0 OR instr(lower(CAST("${c}" AS TEXT)),lower(?))>0)`).join(' OR ');params=cols.flatMap(()=>[accountId,pilotId]);
+       // Qualify columns: in some SQLite versions an unknown unqualified
+       // quoted name is interpreted as a string literal, not an error.
+       const cols=direct[name];sql=`SELECT COUNT(*) AS n FROM "${name}" WHERE `+cols.map(c=>`(instr(lower(CAST("${name}"."${c}" AS TEXT)),lower(?))>0 OR instr(lower(CAST("${name}"."${c}" AS TEXT)),lower(?))>0)`).join(' OR ');params=cols.flatMap(()=>[accountId,pilotId]);
       }else if(Object.hasOwn(jsonTables,name)){
        const col=jsonTables[name];
-       const invalid=await queryObject(namespace,objectId,`SELECT COUNT(*) AS n FROM "${name}" WHERE NOT json_valid("${col}")`,[]);
+       const invalid=await queryObject(namespace,objectId,`SELECT COUNT(*) AS n FROM "${name}" WHERE NOT json_valid("${name}"."${col}")`,[]);
        if(!Array.isArray(invalid)||invalid.length!==1||!Number.isSafeInteger(invalid[0].n)||invalid[0].n<0)throw Error('invalid_count');
        if(invalid[0].n){report.errors.push({namespace,objectId,table:name,stage:'invalid_json'});continue}
        // Identifiers can be JSON property names as well as values: for example,
        // contribution and presence maps use the player ID as an object key.
-       sql=`SELECT COUNT(*) AS n FROM "${name}" WHERE json_valid("${col}") AND EXISTS (SELECT 1 FROM json_tree("${col}") WHERE (type='text' AND (instr(lower(value),lower(?))>0 OR instr(lower(value),lower(?))>0)) OR (typeof(key)='text' AND (instr(lower(key),lower(?))>0 OR instr(lower(key),lower(?))>0)))`;params=[accountId,pilotId,accountId,pilotId];
+       sql=`SELECT COUNT(*) AS n FROM "${name}" WHERE json_valid("${name}"."${col}") AND EXISTS (SELECT 1 FROM json_tree("${name}"."${col}") WHERE (type='text' AND (instr(lower(value),lower(?))>0 OR instr(lower(value),lower(?))>0)) OR (typeof(key)='text' AND (instr(lower(key),lower(?))>0 OR instr(lower(key),lower(?))>0)))`;params=[accountId,pilotId,accountId,pilotId];
       }else{report.unclassified.push({namespace,objectId,table:name});continue}
       const rows=await queryObject(namespace,objectId,sql,params);
       if(!Array.isArray(rows)||rows.length!==1||!Number.isSafeInteger(rows[0].n)||rows[0].n<0)throw Error('invalid_count');

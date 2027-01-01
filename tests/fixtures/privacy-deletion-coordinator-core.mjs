@@ -19,7 +19,8 @@ export async function runFixtureDeletionSteps({db,verifyFixture,sweepRooms,detac
   await step('chats',detachChats,r=>r?.passSucceeded===true&&Array.isArray(r.errors)&&r.errors.length===0&&Array.isArray(r.rooms)&&r.rooms.length>0&&r.global?.passSucceeded===true);
   // Closing a socket or unlinking chat does not remove the account from a
   // persisted world snapshot. This local fixture must inspect the room again.
-  await step('room_review',verifyRooms,r=>r?.scanSucceeded===true&&Array.isArray(r.errors)&&r.errors.length===0&&Array.isArray(r.unclassified)&&r.unclassified.length===0&&Array.isArray(r.locations)&&r.locations.length===0);
+  const cleanRoomReview=r=>r?.scanSucceeded===true&&Array.isArray(r.errors)&&r.errors.length===0&&Array.isArray(r.unclassified)&&r.unclassified.length===0&&Array.isArray(r.related)&&r.related.length===0&&Array.isArray(r.locations)&&r.locations.length===0;
+  await step('room_review',verifyRooms,cleanRoomReview);
   await step('invitations',()=>preserveClanInvitations(db,A,R),r=>r?.status==='invitation_step_applied');
   await step('clan_normal',()=>removeClanMembership(db,'normal',A),r=>['removed','no_membership'].includes(r?.status));
   await step('clan_test',()=>removeClanMembership(db,'test',A),r=>['removed','no_membership'].includes(r?.status));
@@ -30,7 +31,7 @@ export async function runFixtureDeletionSteps({db,verifyFixture,sweepRooms,detac
   // Check the known test room once more immediately before final identity.
   // This reduces one window in the fixture but cannot stop later writes or
   // prove that every historical room was discovered.
-  await step('room_review_final',verifyRooms,r=>r?.scanSucceeded===true&&Array.isArray(r.errors)&&r.errors.length===0&&Array.isArray(r.unclassified)&&r.unclassified.length===0&&Array.isArray(r.locations)&&r.locations.length===0);
+  await step('room_review_final',verifyRooms,cleanRoomReview);
   stage='fixture_identity';if(!await safe())throw Error('fixture_hold_or_request_missing');
   const result=await finishIdentity();if(result?.status!=='fixture_identity_removed')throw Error('fixture_identity_failed');completed.push(stage);
   return {status:'fixture_complete',completed,productionReady:false};

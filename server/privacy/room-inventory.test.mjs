@@ -52,3 +52,24 @@ test('marca el almacenamiento KV oculto como no clasificado sin intentar leerlo 
   assert.ok(r.unclassified.some(e=>e.objectId===one&&e.table===name));
  }
 });
+test('detecta identificadores incrustados en mensajes, reportes y traducciones sin revelar texto',async()=>{
+ const {db,queryObject}=setup();try{
+  db.exec('CREATE TABLE chat_messages(author TEXT,name TEXT,text TEXT); CREATE TABLE chat_reports(reporter TEXT,reason TEXT); CREATE TABLE chat_originals(message_id TEXT,name TEXT,text TEXT); CREATE TABLE chat_translations(message_id TEXT,language TEXT,text TEXT)');
+  db.prepare('INSERT INTO chat_messages VALUES(?,?,?)').run('otro','nombre','referencia:'+accountId.toUpperCase());
+  db.prepare('INSERT INTO chat_reports VALUES(?,?)').run('otro','piloto:'+pilotId);
+  db.prepare('INSERT INTO chat_originals VALUES(?,?,?)').run('m','nombre','original:'+accountId);
+  db.prepare('INSERT INTO chat_translations VALUES(?,?,?)').run('m','es','traduccion:'+pilotId);
+  const r=await inventoryRooms({namespaces:['rooms'],accountId,pilotId,listObjects:list,queryObject});
+  assert.equal(r.scanSucceeded,true);assert.equal(r.coverageVerified,false);
+  for(const table of ['chat_messages','chat_reports','chat_originals','chat_translations'])assert.ok(r.locations.some(x=>x.table===table),table);
+  assert.ok(r.related.some(x=>x.table==='chat_originals'));assert.ok(r.related.some(x=>x.table==='chat_translations'));
+  assert.doesNotMatch(JSON.stringify(r),/referencia:|traduccion:|original:/);
+ }finally{db.close()}
+});
+test('una columna histórica faltante produce error en vez de considerarla limpia',async()=>{
+ const {db,queryObject}=setup();try{
+  db.exec('CREATE TABLE chat_messages(author TEXT)');
+  const r=await inventoryRooms({namespaces:['rooms'],accountId,pilotId,listObjects:list,queryObject});
+  assert.equal(r.scanSucceeded,false);assert.ok(r.errors.some(x=>x.objectId===one&&x.stage==='query'));assert.equal(r.coverageVerified,false);
+ }finally{db.close()}
+});
