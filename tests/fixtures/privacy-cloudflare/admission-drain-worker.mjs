@@ -1,6 +1,7 @@
 // Disposable D1 + namespace only. Uses fixed fictional accounts and a
 // deliberately delayed test-only admission to exercise the real room gate.
 import {FullFlowRoom} from './full-flow-worker.mjs';
+import {trackedRoomAdmission} from '../../../server/privacy/room-chat-detachment.mjs';
 const A='00000000-0000-4000-8000-000000000001',B='00000000-0000-4000-8000-000000000002';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const must=(condition,label)=>{if(!condition)throw Error('fixture_assertion:'+label)};
@@ -8,6 +9,7 @@ const body=accountId=>({accountId,realm:'normal',shipId:'aurora',clientVersion:5
 export class AdmissionFixtureRoom extends FullFlowRoom{
  arm(){this.fixtureArmed=true;this.fixtureStarted=false;this.fixtureGate=new Promise(resolve=>{this.fixtureRelease=resolve});return true}
  started(){return this.fixtureStarted===true}
+ probeGate(accountId){return trackedRoomAdmission(this.ctx,accountId,()=>({allowed:true}))}
  release(){if(!this.fixtureRelease)throw Error('fixture_not_armed');this.fixtureRelease();this.fixtureRelease=null;return true}
  async enterTracked(data){
   if(data.accountId===A&&this.fixtureArmed){
