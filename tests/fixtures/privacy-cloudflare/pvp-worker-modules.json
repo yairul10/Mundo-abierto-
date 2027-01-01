@@ -1,0 +1,325 @@
+{
+  "source_commit": "605e1b9fc57b3e77faee7e4e04a80c41dc30421f",
+  "main_module": "server/pvp/worker.mjs",
+  "compatibility_date": "2026-10-11",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "modules": [
+    {
+      "module": "js/booster-purchases.js",
+      "source": "js/booster-purchases.js",
+      "git_blob": "ee330a7a4dfbe8b27e71ba91ff76408b452d1646"
+    },
+    {
+      "module": "js/coop-auto-policy.js",
+      "source": "js/coop-auto-policy.js",
+      "git_blob": "92e82c1b4f5e06cd34e2bbb39b4b78ab3feb39bb"
+    },
+    {
+      "module": "js/damage-boosters.js",
+      "source": "js/damage-boosters.js",
+      "git_blob": "be259f2489b74725d097f887cb62e5bd8fadc704"
+    },
+    {
+      "module": "js/missile-launch.js",
+      "source": "js/missile-launch.js",
+      "git_blob": "313ab7670aaed1de5877827359806a5f7d9e5a5a"
+    },
+    {
+      "module": "js/precision-guidance.js",
+      "source": "js/precision-guidance.js",
+      "git_blob": "58a4f766f2d13025ebff405983cb0e39f13bc44d"
+    },
+    {
+      "module": "js/support-drone-design.js",
+      "source": "js/support-drone-design.js",
+      "git_blob": "682a792b9f1bbe666a4074db6908a338fc33d8d7"
+    },
+    {
+      "module": "server/auto-time/ledger.mjs",
+      "source": "server/auto-time/ledger.mjs",
+      "git_blob": "128be371cf0bdf0fa0e40e467b31b43c02bed7a8"
+    },
+    {
+      "module": "server/auto-time/session.mjs",
+      "source": "server/auto-time/session.mjs",
+      "git_blob": "0e76e2eeaf5422b0a2508e7dbf70739c76e53886"
+    },
+    {
+      "module": "server/clan-wars/lobby.mjs",
+      "source": "server/clan-wars/lobby.mjs",
+      "git_blob": "2224144bcf26ddf10ebe1bb826115bfe588abd9d"
+    },
+    {
+      "module": "server/clan-wars/points.mjs",
+      "source": "server/clan-wars/points.mjs",
+      "git_blob": "e9f51162161386e39ff09033252d13f40c2aa813"
+    },
+    {
+      "module": "server/clan-wars/route.mjs",
+      "source": "server/clan-wars/route.mjs",
+      "git_blob": "107858fb8999928f723af89932c0cb58549e26d5"
+    },
+    {
+      "module": "server/clan-wars/rules.mjs",
+      "source": "server/clan-wars/rules.mjs",
+      "git_blob": "2c3b666d3a5366ab1ba026b216d61b56d155cc61"
+    },
+    {
+      "module": "server/clans/admin.mjs",
+      "source": "server/clans/admin.mjs",
+      "git_blob": "98f697452a74766e26ec5d6423ad2517a625b099"
+    },
+    {
+      "module": "server/clans/chat.mjs",
+      "source": "server/clans/chat.mjs",
+      "git_blob": "9545d8ba0562d96e4db8c0826e0bd06c5b99ad36"
+    },
+    {
+      "module": "server/clans/membership.mjs",
+      "source": "server/clans/membership.mjs",
+      "git_blob": "f041e8a81ee79ecceb62e834beddc92b9f014490"
+    },
+    {
+      "module": "server/clans/mission-outbox.mjs",
+      "source": "server/clans/mission-outbox.mjs",
+      "git_blob": "6e34d93951bf4a5493cefeada1d6b770350b7d48"
+    },
+    {
+      "module": "server/clans/missions.mjs",
+      "source": "server/clans/missions.mjs",
+      "git_blob": "838863b02b3060399d0b290d4a2d65be4339d1f3"
+    },
+    {
+      "module": "server/clans/route.mjs",
+      "source": "server/clans/route.mjs",
+      "git_blob": "48e7a01cd5535d133141fb295438742595a09702"
+    },
+    {
+      "module": "server/clans/store.mjs",
+      "source": "server/clans/store.mjs",
+      "git_blob": "9f9f00b475977bcda965260a795a0d14f3ee9e93"
+    },
+    {
+      "module": "server/clans/write.mjs",
+      "source": "server/clans/write.mjs",
+      "git_blob": "68f95ff1b37ccdd0af04287d3c59027ce5106c34"
+    },
+    {
+      "module": "server/hall-of-fame/audit.mjs",
+      "source": "server/hall-of-fame/audit.mjs",
+      "git_blob": "2ebffbe1a0dd246f44a02aff8ae96b69de4de457"
+    },
+    {
+      "module": "server/hall-of-fame/levels.mjs",
+      "source": "server/hall-of-fame/levels.mjs",
+      "git_blob": "0f1c3b93a7affb336c7e8912f58a99448108d33c"
+    },
+    {
+      "module": "server/hall-of-fame/route.mjs",
+      "source": "server/hall-of-fame/route.mjs",
+      "git_blob": "9cd9960975e5a1db3a4a552ffc9053cf5102a3a6"
+    },
+    {
+      "module": "server/matchmaking/lobby.mjs",
+      "source": "server/matchmaking/lobby.mjs",
+      "git_blob": "a9eb054dd62cde3d8fb7eb5b164cb55c386ce333"
+    },
+    {
+      "module": "server/matchmaking/route.mjs",
+      "source": "server/matchmaking/route.mjs",
+      "git_blob": "f2a0cb0327da0875ef49af9ac5c88f1a660585a6"
+    },
+    {
+      "module": "server/matchmaking/rules.mjs",
+      "source": "server/matchmaking/rules.mjs",
+      "git_blob": "137c5f0c0b4dffe688d8381e088c4f35f56b26a4"
+    },
+    {
+      "module": "server/privacy/account-availability.mjs",
+      "source": "server/privacy/account-availability.mjs",
+      "git_blob": "00aa54e2d8760df36e771a7bed026c2a483cbacf"
+    },
+    {
+      "module": "server/privacy/account-rooms.mjs",
+      "source": "server/privacy/account-rooms.mjs",
+      "git_blob": "7666fb5962c924f8d965a3f671454ce68627dd29"
+    },
+    {
+      "module": "server/privacy/clan-outbox-step.mjs",
+      "source": "server/privacy/clan-outbox-step.mjs",
+      "git_blob": "588b6ca69879d1aa52537959ceee49bb74712f63"
+    },
+    {
+      "module": "server/privacy/room-admission.mjs",
+      "source": "server/privacy/room-admission.mjs",
+      "git_blob": "917f8f3d1dbc7b1156831eb0991408721a86adbb"
+    },
+    {
+      "module": "server/privacy/room-chat-detachment.mjs",
+      "source": "server/privacy/room-chat-detachment.mjs",
+      "git_blob": "aae696f10c511c5a32d6674c387e84adfd6554a0"
+    },
+    {
+      "module": "server/privacy/room-session-revocation.mjs",
+      "source": "server/privacy/room-session-revocation.mjs",
+      "git_blob": "19baf4e60c0398983893c06226c329907b53d10a"
+    },
+    {
+      "module": "server/pvp/account.mjs",
+      "source": "server/pvp/account.mjs",
+      "git_blob": "7e6c95c1ded9eba74083260bf70f05cdbaf002e4"
+    },
+    {
+      "module": "server/pvp/arena-balance.mjs",
+      "source": "server/pvp/arena-balance.mjs",
+      "git_blob": "53014770ce60f84cde47b48b6b391515c91baa09"
+    },
+    {
+      "module": "server/pvp/arena-enemies.mjs",
+      "source": "server/pvp/arena-enemies.mjs",
+      "git_blob": "04961515b1fc5660f94282a5bf2156d6009262b5"
+    },
+    {
+      "module": "server/pvp/chat-language.mjs",
+      "source": "server/pvp/chat-language.mjs",
+      "git_blob": "8b6e96071cf6014a835202a30956c7816f7e37fd"
+    },
+    {
+      "module": "server/pvp/chat.mjs",
+      "source": "server/pvp/chat.mjs",
+      "git_blob": "b72350483c503580a5ac51db597cb2f76eb0030d"
+    },
+    {
+      "module": "server/pvp/client-version.mjs",
+      "source": "server/pvp/client-version.mjs",
+      "git_blob": "284e70923194f356a6ccbf6d217d8070c0211cf0"
+    },
+    {
+      "module": "server/pvp/combat.mjs",
+      "source": "server/pvp/combat.mjs",
+      "git_blob": "23e7d2a2d88b7e34bec731c60e366df9a6f21bba"
+    },
+    {
+      "module": "server/pvp/coop-lobby.mjs",
+      "source": "server/pvp/coop-lobby.mjs",
+      "git_blob": "1f340f844d6756e50f05bc077231a69f3fb8191b"
+    },
+    {
+      "module": "server/pvp/cooperative-boss.mjs",
+      "source": "server/pvp/cooperative-boss.mjs",
+      "git_blob": "3849d3ba2f190fa41d8f56ce89ef1533c062e436"
+    },
+    {
+      "module": "server/pvp/duels.mjs",
+      "source": "server/pvp/duels.mjs",
+      "git_blob": "c5a31b52ab9939b2696c79bd5e48de55ff5aec8a"
+    },
+    {
+      "module": "server/pvp/enemy-balance.mjs",
+      "source": "server/pvp/enemy-balance.mjs",
+      "git_blob": "5c649234df0a4de0591121f6b0b2c7a02325bdab"
+    },
+    {
+      "module": "server/pvp/expedition.mjs",
+      "source": "server/pvp/expedition.mjs",
+      "git_blob": "ac1a7cb80f30dbad65eed541293662e18c155ef7"
+    },
+    {
+      "module": "server/pvp/global-chat.mjs",
+      "source": "server/pvp/global-chat.mjs",
+      "git_blob": "123a86edf088a4cfc336e495385482a02c8c7eec"
+    },
+    {
+      "module": "server/pvp/groups.mjs",
+      "source": "server/pvp/groups.mjs",
+      "git_blob": "cdcc728b1d093c64b8aa114f52fca2ea28699b02"
+    },
+    {
+      "module": "server/pvp/inferno-drones.mjs",
+      "source": "server/pvp/inferno-drones.mjs",
+      "git_blob": "e1207caf524e7f56e4b87ab75950c652f9c7f244"
+    },
+    {
+      "module": "server/pvp/inferno.mjs",
+      "source": "server/pvp/inferno.mjs",
+      "git_blob": "d8fa128a52d963c93c0fb37458dfb4146c5d3e3d"
+    },
+    {
+      "module": "server/pvp/npc-patterns.mjs",
+      "source": "server/pvp/npc-patterns.mjs",
+      "git_blob": "9ac167b63afc1b64e85356aadeffc439b2ddbb43"
+    },
+    {
+      "module": "server/pvp/practice-bot.mjs",
+      "source": "server/pvp/practice-bot.mjs",
+      "git_blob": "e013a77df05014f921ac71e8f639d4c8e2a59d27"
+    },
+    {
+      "module": "server/pvp/pvp-match.mjs",
+      "source": "server/pvp/pvp-match.mjs",
+      "git_blob": "878f47c9feabd4ede40b183d30710d84eb5a8f72"
+    },
+    {
+      "module": "server/pvp/pvp-results.mjs",
+      "source": "server/pvp/pvp-results.mjs",
+      "git_blob": "58ac161d677f6f639fea4dc1cc81ed4bbf9a496f"
+    },
+    {
+      "module": "server/pvp/pvp-teams.mjs",
+      "source": "server/pvp/pvp-teams.mjs",
+      "git_blob": "8b01179ac06f6f3d6fed93127e8e051d91f9afb9"
+    },
+    {
+      "module": "server/pvp/respawn.mjs",
+      "source": "server/pvp/respawn.mjs",
+      "git_blob": "bca5bf20f4c9cf8da62f236383d2f11f212128b7"
+    },
+    {
+      "module": "server/pvp/shared-world.mjs",
+      "source": "server/pvp/shared-world.mjs",
+      "git_blob": "d159850c52ef07c2dfb11ac2ce51d36009af683e"
+    },
+    {
+      "module": "server/pvp/shield-system.mjs",
+      "source": "server/pvp/shield-system.mjs",
+      "git_blob": "9dc1853aec51f7a8cf432507e657e757a02eae6a"
+    },
+    {
+      "module": "server/pvp/skills.mjs",
+      "source": "server/pvp/skills.mjs",
+      "git_blob": "19fdf271946aabc3d3af09a4f1076a3c769da7bb"
+    },
+    {
+      "module": "server/pvp/snapshot-delta.mjs",
+      "source": "server/pvp/snapshot-delta.mjs",
+      "git_blob": "be2edb693b8f4e0b66bccdc8a13ca87141fc22cc"
+    },
+    {
+      "module": "server/pvp/test-config.mjs",
+      "source": "server/pvp/test-config.mjs",
+      "git_blob": "33ac7d51d21c9fbda8a657d746a4045116612b4c"
+    },
+    {
+      "module": "server/pvp/worker.mjs",
+      "source": "server/pvp/worker.mjs",
+      "git_blob": "048e396eccf39c359d6b229f7f06b1236809ef19"
+    },
+    {
+      "module": "server/pvp/world-rules.mjs",
+      "source": "server/pvp/world-rules.mjs",
+      "git_blob": "a843281f386b508d2aad699a31942de9c3a96ff7"
+    },
+    {
+      "module": "server/pvp/zones.mjs",
+      "source": "server/pvp/zones.mjs",
+      "git_blob": "e66fc060985cc2876b40506e24dfabb692399504"
+    },
+    {
+      "module": "js/damage-boosters.js?v=478",
+      "source": "js/damage-boosters.js",
+      "git_blob": "be259f2489b74725d097f887cb62e5bd8fadc704"
+    }
+  ]
+}
