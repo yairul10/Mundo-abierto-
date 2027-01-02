@@ -2,7 +2,7 @@ name: Android APK + Play AAB
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, codex/eliminacion-sucesion-clan]
     paths:
       - 'mobile/test-app/**'
       - 'js/**'
