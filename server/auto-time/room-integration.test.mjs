@@ -6,12 +6,12 @@ const file=new URL('../pvp/shared-world.mjs',import.meta.url);
 const source=readFileSync(file,'utf8').replace("import {DurableObject} from 'cloudflare:workers';",'class DurableObject {constructor(ctx){this.ctx=ctx}}').replace(/from '(\.\.?\/[^']+)'/g,(_,path)=>`from '${new URL(path,file).href}'`);
 const {SharedWorld}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
 const id='00000000-0000-4000-8000-000000000001';
-function makeDb(){const sql=new DatabaseSync(':memory:');for(const f of ['../gift-codes/0001-gift-codes.sql','./0002-auto-pro-ledger.sql'])sql.exec(readFileSync(new URL(f,import.meta.url),'utf8'));const db={prepare(q){return {bind(...a){return {async first(){return sql.prepare(q).get(...a)||null},async run(){return sql.prepare(q).run(...a)}}}}}};return {db,sql}}
+function makeDb(){const sql=new DatabaseSync(':memory:');for(const f of ['../gift-codes/0001-gift-codes.sql','./0002-auto-pro-ledger.sql'])sql.exec(readFileSync(new URL(f,import.meta.url),'utf8'));sql.exec('CREATE TABLE players(id TEXT PRIMARY KEY); CREATE TABLE privacy_account_holds(player_id TEXT PRIMARY KEY,created_at INTEGER NOT NULL)');sql.prepare('INSERT INTO players VALUES(?)').run(id);const db={prepare(q){return {bind(...a){return {async first(){return sql.prepare(q).get(...a)||null},async run(){return sql.prepare(q).run(...a)}}}}}};return {db,sql}}
 test('una sala autoriza solo después de descontar y se detiene cuando se solicita',async()=>{
  const {db,sql}=makeDb(),ctx={blockConcurrencyWhile:()=>{},storage:{},getWebSockets:()=>[]};
  const w=new SharedWorld(ctx,{CLANS_DB:db});const p={id:'pilot',accountId:id,connected:true,clientVersion:5,realm:'normal',hp:100,profile:{shipId:'aurora'},autoProSeconds:0};const state={players:[p],cooperative:true};
  w.worldLoad=()=>state;w.worldSave=()=>{};w.worldBroadcast=()=>{};w.startSimulation=()=>{};w.advanceRoom=()=>{};
- const a={world:true,id:'pilot',windowStart:Date.now(),count:0},ws={deserializeAttachment:()=>a,serializeAttachment:()=>{},send:()=>{},close:()=>{}};
+ const a={world:true,id:'pilot',windowStart:Date.now(),count:0},ws={readyState:1,deserializeAttachment:()=>a,serializeAttachment:()=>{},send:()=>{},close:()=>{}};
  await w.webSocketMessage(ws,JSON.stringify({type:'autoPro',active:true}));assert.equal(p.autoProUntil,0);
  sql.prepare('INSERT INTO auto_pro_balances VALUES(?,?,?)').run(id,3,0);p.autoProSeconds=3;
  await w.webSocketMessage(ws,JSON.stringify({type:'autoPro',active:true}));assert.ok(p.autoProUntil>Date.now());assert.equal(p.autoProSeconds,1);
@@ -23,7 +23,7 @@ test('la sala recupera el saldo de la cuenta sin confiar en el cliente',async()=
  sql.prepare('INSERT INTO auto_pro_balances VALUES(?,?,?)').run(id,100,25);
  const w=new SharedWorld(ctx,{CLANS_DB:db}),p={id:'pilot',accountId:id,connected:true,clientVersion:5,realm:'normal',hp:100,profile:{shipId:'aurora'},autoProSeconds:0};
  const state={players:[p],cooperative:true};w.worldLoad=()=>state;w.worldSave=()=>{};w.worldBroadcast=()=>{};w.startSimulation=()=>{};w.advanceRoom=()=>{};
- const a={world:true,id:'pilot',windowStart:Date.now(),count:0},ws={deserializeAttachment:()=>a,serializeAttachment:()=>{},send:()=>{},close:()=>{}};
+ const a={world:true,id:'pilot',windowStart:Date.now(),count:0},ws={readyState:1,deserializeAttachment:()=>a,serializeAttachment:()=>{},send:()=>{},close:()=>{}};
  await w.webSocketMessage(ws,JSON.stringify({type:'autoProStatus',seconds:999999}));assert.equal(p.autoProSeconds,75);
 });
 test('la sala renueva antes de vencer y conserva el último segundo',async(t)=>{
@@ -32,7 +32,7 @@ test('la sala renueva antes de vencer y conserva el último segundo',async(t)=>{
  sql.prepare('INSERT INTO auto_pro_balances VALUES(?,?,?)').run(id,5,0);
  const w=new SharedWorld(ctx,{CLANS_DB:db}),p={id:'pilot',accountId:id,connected:true,clientVersion:5,realm:'normal',hp:100,profile:{shipId:'aurora'},autoProSeconds:5};
  const state={players:[p],cooperative:true};w.worldLoad=()=>state;w.worldSave=()=>{};w.worldBroadcast=()=>{};w.startSimulation=()=>{};w.advanceRoom=()=>{};
- const a={world:true,id:'pilot',windowStart:Date.now(),count:0},ws={deserializeAttachment:()=>a,serializeAttachment:()=>{},send:()=>{},close:()=>{}};
+ const a={world:true,id:'pilot',windowStart:Date.now(),count:0},ws={readyState:1,deserializeAttachment:()=>a,serializeAttachment:()=>{},send:()=>{},close:()=>{}};
  const beat=()=>w.webSocketMessage(ws,JSON.stringify({type:'autoPro',active:true}));
  await beat();const first=p.autoProUntil;assert.equal(first,102000);assert.equal(p.autoProSeconds,3);
  t.mock.timers.tick(1300);await beat();assert.equal(p.autoProUntil,104000);assert.equal(p.autoProSeconds,1);assert.ok(p.autoProUntil>first);
@@ -47,7 +47,7 @@ test('canje, gasto, salida y reconexión conservan el saldo del servidor',async(
  const ctx={blockConcurrencyWhile:()=>{},storage:{},getWebSockets:()=>[]};const w=new SharedWorld(ctx,{CLANS_DB:db});
  const p={id:'pilot',accountId:id,connected:true,clientVersion:5,realm:'normal',hp:100,profile:{shipId:'aurora'},autoProSeconds:0,lastSeen:Date.now()};const state={players:[p],events:[],cooperative:true};
  w.worldLoad=()=>state;w.worldSave=()=>{};w.worldBroadcast=()=>{};w.startSimulation=()=>{};w.stopSimulation=()=>{};w.advanceRoom=()=>{};
- const a={world:true,id:'pilot',windowStart:Date.now(),count:0},ws={deserializeAttachment:()=>a,serializeAttachment:()=>{},send:()=>{},close:()=>{}};
+ const a={world:true,id:'pilot',windowStart:Date.now(),count:0},ws={readyState:1,deserializeAttachment:()=>a,serializeAttachment:()=>{},send:()=>{},close:()=>{}};
  await w.webSocketMessage(ws,JSON.stringify({type:'autoProStatus'}));assert.equal(p.autoProSeconds,3);
  await w.webSocketMessage(ws,JSON.stringify({type:'autoPro',active:true}));assert.equal(p.autoProSeconds,1);
  await w.webSocketMessage(ws,JSON.stringify({type:'autoPro',active:false}));assert.equal(p.autoProUntil,0);

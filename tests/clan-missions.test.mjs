@@ -8,6 +8,7 @@ import {initClanMissionOutbox,queueClanMissionEvents,flushClanMissionOutbox} fro
 const actor='12345678-1234-1234-1234-123456789abc',other='22345678-1234-1234-1234-123456789abc',week=clanWeek(Date.UTC(2026,10,14));
 function fixture(){
  const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');for(const f of ['0001-clans.sql','0006-clan-missions.sql','0007-clan-war-points.sql'])sql.exec(readFileSync(new URL('../server/clans/migrations/'+f,import.meta.url),'utf8'));
+ sql.exec(readFileSync(new URL('../server/privacy/0009-clan-mission-aggregate.sql',import.meta.url),'utf8'));
  const db={prepare(q){return {bind(...args){return {q,args,async all(){return {results:sql.prepare(q).all(...args)}}}}}},async batch(ss){sql.exec('BEGIN');try{const out=ss.map(s=>({results:sql.prepare(s.q).all(...s.args)}));sql.exec('COMMIT');return out}catch(e){sql.exec('ROLLBACK');throw e}}};
  for(const [realm,id,tag]of [['normal','one','UNO'],['normal','two','DOS'],['test','one','TEST']])sql.prepare('INSERT INTO clans(realm,id,name,name_key,tag,created_at) VALUES(?,?,?,?,?,?)').run(realm,id,'Clan '+tag,tag.toLowerCase(),tag,week-100);
  for(const [realm,id,role]of [['normal',actor,'leader'],['normal',other,'member'],['test',actor,'leader']])sql.prepare('INSERT INTO clan_members VALUES(?,?,?,?,?)').run(realm,id,'one',role,week);
