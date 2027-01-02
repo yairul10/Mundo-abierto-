@@ -4,7 +4,7 @@ import {verifiedPvpAccount} from './account.mjs';
 import identity from '../cloud-save/play-games-identity-worker.mjs';
 const playerId='12345678-1234-1234-1234-123456789abc';
 function signed(exp,sub=playerId){const payload=Buffer.from(JSON.stringify({sub,exp})).toString('base64url');return payload+'.'+createHmac('sha256','fixture-signing-secret').update(payload).digest('base64url')}
-const fixtureDb={prepare(q){return {bind(id){return {async first(){if(id!==playerId&&id!=='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')return null;return q.includes('display_name')?{display_name:'Piloto'}:{id}}}}}}};
+const fixtureDb={prepare(q){return {bind(id,roomId){return {async first(){if(id!==playerId&&id!=='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')return null;if(q.includes('INSERT INTO privacy_account_rooms'))return {room_id:roomId};return q.includes('display_name')?{display_name:'Piloto'}:{id}}}}}}};
 const env={DB:fixtureDb,GOOGLE_CLIENT_ID:'fixture',GOOGLE_CLIENT_SECRET:'fixture',SESSION_SIGNING_KEY:'fixture-signing-secret'};
 const service={fetch:r=>identity.fetch(r,env)};
 const request=token=>new Request('https://pvp.test/world/join',{headers:token?{Authorization:'Bearer '+token}:{}});
@@ -28,11 +28,11 @@ test('room identity stays stable across local key changes and rejects legacy gue
  const {DatabaseSync}=await import('node:sqlite');const db=new DatabaseSync(':memory:');
  const source=readFileSync(new URL('./shared-world.mjs',import.meta.url),'utf8').replace("import {DurableObject} from 'cloudflare:workers';",'class DurableObject {constructor(ctx){this.ctx=ctx}}').replace(/from '(\.\.?\/[^']+)'/g,(_,p)=>`from '${new URL(p,import.meta.url).href}'`);
  const {SharedWorld}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
- const ctx={getWebSockets:()=>[],blockConcurrencyWhile:fn=>fn(),storage:{setAlarm:async()=>{},sql:{exec(q,...args){const result=db.prepare(q).all(...args);return {toArray:()=>result}}},transactionSync(fn){db.exec('BEGIN');try{fn();db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}}}};
+ const ctx={id:{toString:()=> 'a'.repeat(64)},getWebSockets:()=>[],blockConcurrencyWhile:fn=>fn(),storage:{setAlarm:async()=>{},sql:{exec(q,...args){const result=db.prepare(q).all(...args);return {toArray:()=>result}}},transactionSync(fn){db.exec('BEGIN');try{fn();db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}}}};
  try{
   const world=new SharedWorld(ctx,{CLANS_DB:fixtureDb});assert.equal((await world.enter({guestKey:'a'.repeat(64)})).error,'google_required');
   const a=await world.enter({accountId:playerId,guestKey:'a'.repeat(64),name:'Primero'}),b=await world.enter({accountId:playerId,guestKey:'b'.repeat(64),name:'Otro nombre'});
-  assert.equal(a.playerId,b.playerId);assert.notEqual(a.token,b.token);
+  assert.equal(a.error,undefined);assert.equal(b.error,undefined);assert.equal(a.playerId,b.playerId);assert.notEqual(a.token,b.token);
   const other=await world.enter({accountId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'});assert.notEqual(other.playerId,a.playerId);
  }finally{db.close()}
 });
